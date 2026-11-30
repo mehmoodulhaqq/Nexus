@@ -7,40 +7,70 @@ import { generateAIResponse, type AIHistoryMessage } from "@/lib/ai";
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
-const CONTEXT_FIELDS: Record<string, string> = {
-  client: "name, company, email, phone, notes",
-  project:
-    "title, description, category, status, progress, budget, currency, start_date, deadline",
-  invoice:
-    "invoice_number, status, issue_date, due_date, currency, subtotal, total, amount_paid, notes, client_snapshot",
-  proposal:
-    "proposal_number, status, title, overview, requirements, scope, deliverables, timeline, pricing, currency, valid_until, terms",
-};
+type AIContextType = "client" | "project" | "invoice" | "proposal";
 
 async function loadWorkspaceContext(
-  db: any,
+  supabase: Awaited<ReturnType<typeof createClient>>,
   userId: string,
-  contextType: string,
+  contextType: AIContextType,
   contextId: string,
-) {
-  const fields = CONTEXT_FIELDS[contextType];
+): Promise<string> {
+  let data: unknown = null;
+  let error: { message: string } | null = null;
 
-  if (!fields) {
-    throw new Error("Unsupported context type.");
+  switch (contextType) {
+    case "client": {
+      const result = await supabase
+        .from("clients")
+        .select("*")
+        .eq("id", contextId)
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      data = result.data;
+      error = result.error;
+      break;
+    }
+
+    case "project": {
+      const result = await supabase
+        .from("projects")
+        .select("*")
+        .eq("id", contextId)
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      data = result.data;
+      error = result.error;
+      break;
+    }
+
+    case "invoice": {
+      const result = await supabase
+        .from("invoices")
+        .select("*")
+        .eq("id", contextId)
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      data = result.data;
+      error = result.error;
+      break;
+    }
+
+    case "proposal": {
+      const result = await supabase
+        .from("proposals")
+        .select("*")
+        .eq("id", contextId)
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      data = result.data;
+      error = result.error;
+      break;
+    }
   }
-
-  const { data, error } = await db
-    .from(contextType === "client"
-      ? "clients"
-      : contextType === "project"
-        ? "projects"
-        : contextType === "invoice"
-          ? "invoices"
-          : "proposals")
-    .select(fields)
-    .eq("id", contextId)
-    .eq("user_id", userId)
-    .maybeSingle();
 
   if (error) {
     throw new Error("Could not load workspace context.");
@@ -56,12 +86,11 @@ async function loadWorkspaceContext(
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
-    const db = supabase as any;
 
     const {
       data: { user },
       error: authError,
-    } = await db.auth.getUser();
+    } = await supabase.auth.getUser();
 
     if (authError || !user) {
       return NextResponse.json(
@@ -70,7 +99,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json();
+    const body: unknown = await request.json();
     const validation = aiMessageSchema.safeParse(body);
 
     if (!validation.success) {
@@ -98,7 +127,7 @@ export async function POST(request: Request) {
     // Verify an existing conversation belongs to this user.
     if (conversationId) {
       const { data: existingConversation, error: conversationError } =
-        await db
+        await supabase
           .from("ai_conversations")
           .select("id, tool, context_type, context_id")
           .eq("id", conversationId)
@@ -123,13 +152,14 @@ export async function POST(request: Request) {
         );
       }
 
-      const { data: previousMessages, error: historyError } = await db
-        .from("ai_messages")
-        .select("role, content")
-        .eq("conversation_id", conversationId)
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false })
-        .limit(12);
+      const { data: previousMessages, error: historyError } =
+        await supabase
+          .from("ai_messages")
+          .select("role, content")
+          .eq("conversation_id", conversationId)
+          .eq("user_id", user.id)
+          .order("created_at", { ascending: false })
+          .limit(12);
 
       if (historyError) {
         return NextResponse.json(
@@ -140,7 +170,7 @@ export async function POST(request: Request) {
 
       history = (previousMessages ?? [])
         .reverse()
-        .map((item: { role: string; content: string }) => ({
+        .map((item) => ({
           role: item.role === "assistant" ? "model" : "user",
           content: item.content,
         }));
@@ -151,17 +181,18 @@ export async function POST(request: Request) {
           ? `${message.slice(0, 52)}...`
           : message;
 
-      const { data: newConversation, error: createError } = await db
-        .from("ai_conversations")
-        .insert({
-          user_id: user.id,
-          title: title || "New conversation",
-          tool,
-          context_type: context_type ?? null,
-          context_id: context_id ?? null,
-        })
-        .select("id")
-        .single();
+      const { data: newConversation, error: createError } =
+        await supabase
+          .from("ai_conversations")
+          .insert({
+            user_id: user.id,
+            title: title || "New conversation",
+            tool,
+            context_type: context_type ?? null,
+            context_id: context_id ?? null,
+          })
+          .select("id")
+          .single();
 
       if (createError || !newConversation) {
         return NextResponse.json(
@@ -178,15 +209,15 @@ export async function POST(request: Request) {
 
     if (context_type && context_id) {
       context = await loadWorkspaceContext(
-        db,
+        supabase,
         user.id,
-        context_type,
+        context_type as AIContextType,
         context_id,
       );
     }
 
     // Save the user's message.
-    const { error: userMessageError } = await db
+    const { error: userMessageError } = await supabase
       .from("ai_messages")
       .insert({
         user_id: user.id,
@@ -228,7 +259,7 @@ export async function POST(request: Request) {
     }
 
     // Save the assistant's response.
-    const { error: assistantMessageError } = await db
+    const { error: assistantMessageError } = await supabase
       .from("ai_messages")
       .insert({
         user_id: user.id,
@@ -250,7 +281,7 @@ export async function POST(request: Request) {
       );
     }
 
-    await db
+    await supabase
       .from("ai_conversations")
       .update({ updated_at: new Date().toISOString() })
       .eq("id", conversationId)

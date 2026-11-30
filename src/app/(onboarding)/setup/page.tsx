@@ -1,13 +1,16 @@
 
 "use client";
 
+
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/browser";
 
+const supabase = createClient();
+
 export default function SetupPage() {
   const router = useRouter();
-  const supabase = createClient();
+
 
   const [fullName, setFullName] = useState("");
   const [businessName, setBusinessName] = useState("");
@@ -24,11 +27,15 @@ export default function SetupPage() {
         return;
       }
 
-      setFullName(
-        typeof data.user.user_metadata.full_name === "string"
-          ? data.user.user_metadata.full_name
-          : "",
-      );
+     const metadata = data.user.user_metadata;
+
+setFullName(
+  typeof metadata.full_name === "string"
+    ? metadata.full_name
+    : typeof metadata.name === "string"
+      ? metadata.name
+      : "",
+);
 
       setBusinessName(
         typeof data.user.user_metadata.business_name === "string"
@@ -40,7 +47,7 @@ export default function SetupPage() {
     }
 
     void checkSession();
-  }, [router, supabase]);
+  }, [router]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -134,17 +134,19 @@ export default function AIChat() {
   const selectedTool = AI_TOOLS.find((item) => item.value === tool)!;
 
   const loadConversations = useCallback(async () => {
-    setLoadingConversations(true);
+    try {
+      const result = await getAIConversations();
 
-    const result = await getAIConversations();
-
-    if (result.success) {
-      setConversations(result.data);
-    } else {
-      setError(result.error);
+      if (result.success) {
+        setConversations(result.data);
+      } else {
+        setError(result.error);
+      }
+    } catch {
+      setError("Could not load conversations. Please try again.");
+    } finally {
+      setLoadingConversations(false);
     }
-
-    setLoadingConversations(false);
   }, []);
 
   useEffect(() => {
@@ -172,15 +174,19 @@ export default function AIChat() {
     setError("");
     setLoadingMessages(true);
 
-    const result = await getAIConversationMessages(conversation.id);
+    try {
+      const result = await getAIConversationMessages(conversation.id);
 
-    if (result.success) {
-      setMessages(result.data);
-    } else {
-      setError(result.error);
+      if (result.success) {
+        setMessages(result.data);
+      } else {
+        setError(result.error);
+      }
+    } catch {
+      setError("Could not load this conversation. Please try again.");
+    } finally {
+      setLoadingMessages(false);
     }
-
-    setLoadingMessages(false);
   }
 
   function changeTool(nextTool: AITool) {
@@ -205,7 +211,7 @@ export default function AIChat() {
     setInput("");
 
     const temporaryMessage: ConversationMessage = {
-      id: `temporary-${Date.now()}`,
+      id: `temporary-${crypto.randomUUID()}`,
       role: "user",
       content: message,
       created_at: new Date().toISOString(),
@@ -235,7 +241,7 @@ export default function AIChat() {
       setActiveConversationId(result.conversation_id);
 
       const assistantMessage: ConversationMessage = {
-        id: `assistant-${Date.now()}`,
+        id: `assistant-${crypto.randomUUID()}`,
         role: "assistant",
         content: result.message,
         created_at: new Date().toISOString(),

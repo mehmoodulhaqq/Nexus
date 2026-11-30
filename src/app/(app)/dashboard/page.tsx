@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -17,53 +17,62 @@ import {
 import { createClient } from "@/lib/supabase/browser";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { StatusBadge } from "@/components/shared-ui";
+import type { Json, Tables } from "@/types/database";
 
 const supabase = createClient();
-const db = supabase as any;
 
-type Project = {
-  id: string;
-  title: string;
-  status: string;
-  progress: number;
-  deadline: string | null;
-  currency: string;
-  budget: number;
-};
+type Project = Pick<
+  Tables<"projects">,
+  "id" | "title" | "status" | "progress" | "deadline" | "currency" | "budget"
+>;
 
-type Invoice = {
-  id: string;
-  invoice_number: string;
-  status: string;
-  total: number;
-  amount_paid: number;
-  currency: string;
-  due_date: string;
-  client_snapshot: Record<string, any> | null;
-};
+type Invoice = Pick<
+  Tables<"invoices">,
+  | "id"
+  | "invoice_number"
+  | "status"
+  | "total"
+  | "amount_paid"
+  | "currency"
+  | "due_date"
+  | "client_snapshot"
+>;
 
-type Proposal = {
-  id: string;
-  proposal_number: string;
-  title: string;
-  status: string;
-  pricing: number | null;
-  currency: string;
-  created_at: string;
-};
+type Proposal = Pick<
+  Tables<"proposals">,
+  "id" | "proposal_number" | "title" | "status" | "pricing" | "currency" | "created_at"
+>;
 
-type Client = {
-  id: string;
-  name: string;
-  company: string | null;
-};
+type Client = Pick<Tables<"clients">, "id" | "name" | "company">;
+
+function getSnapshotText(snapshot: Json, key: string): string | null {
+  if (
+    typeof snapshot !== "object" ||
+    snapshot === null ||
+    Array.isArray(snapshot)
+  ) {
+    return null;
+  }
+
+  const value = snapshot[key];
+  return typeof value === "string" && value.trim() ? value : null;
+}
 
 function getClientName(invoice: Invoice) {
   return (
-    invoice.client_snapshot?.name ||
-    invoice.client_snapshot?.company ||
+    getSnapshotText(invoice.client_snapshot, "name") ||
+    getSnapshotText(invoice.client_snapshot, "company") ||
     "Client"
   );
+}
+
+function getLocalDateString() {
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
 }
 
 export default function DashboardPage() {
@@ -75,95 +84,96 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  const loadDashboard = useCallback(async () => {
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      setError("Your session could not be verified.");
+      setLoading(false);
+      return;
+    }
+
+    const [
+      projectResult,
+      invoiceResult,
+      proposalResult,
+      clientResult,
+      settingsResult,
+    ] = await Promise.all([
+      supabase
+        .from("projects")
+        .select("id, title, status, progress, deadline, currency, budget")
+        .order("updated_at", { ascending: false })
+        .limit(6),
+
+      supabase
+        .from("invoices")
+        .select(
+          "id, invoice_number, status, total, amount_paid, currency, due_date, client_snapshot",
+        )
+        .order("created_at", { ascending: false }),
+
+      supabase
+        .from("proposals")
+        .select(
+          "id, proposal_number, title, status, pricing, currency, created_at",
+        )
+        .order("created_at", { ascending: false })
+        .limit(5),
+
+      supabase
+        .from("clients")
+        .select("id, name, company")
+        .order("created_at", { ascending: false }),
+
+      supabase
+        .from("business_settings")
+        .select("business_name")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+    ]);
+
+    const failedResult = [
+      projectResult,
+      invoiceResult,
+      proposalResult,
+      clientResult,
+      settingsResult,
+    ].find((result) => result.error);
+
+    if (failedResult?.error) {
+      setError(failedResult.error.message);
+      setLoading(false);
+      return;
+    }
+
+    setProjects(projectResult.data ?? []);
+    setInvoices(invoiceResult.data ?? []);
+    setProposals(proposalResult.data ?? []);
+    setClients(clientResult.data ?? []);
+    setBusinessName(settingsResult.data?.business_name ?? "");
+    setError("");
+    setLoading(false);
+  }, []);
+
   useEffect(() => {
     let active = true;
 
-    async function loadDashboard() {
-      setLoading(true);
-      setError("");
-
-      const {
-        data: { user },
-        error: authError,
-      } = await db.auth.getUser();
-
-      if (!active) return;
-
-      if (authError || !user) {
-        setError("Your session could not be verified.");
-        setLoading(false);
-        return;
-      }
-
-      const [
-        projectResult,
-        invoiceResult,
-        proposalResult,
-        clientResult,
-        settingsResult,
-      ] = await Promise.all([
-        db
-          .from("projects")
-          .select("id, title, status, progress, deadline, currency, budget")
-          .order("updated_at", { ascending: false })
-          .limit(6),
-
-        db
-          .from("invoices")
-          .select(
-            "id, invoice_number, status, total, amount_paid, currency, due_date, client_snapshot",
-          )
-          .order("created_at", { ascending: false }),
-
-        db
-          .from("proposals")
-          .select(
-            "id, proposal_number, title, status, pricing, currency, created_at",
-          )
-          .order("created_at", { ascending: false })
-          .limit(5),
-
-        db
-          .from("clients")
-          .select("id, name, company")
-          .order("created_at", { ascending: false }),
-
-        db
-          .from("business_settings")
-          .select("business_name")
-          .eq("user_id", user.id)
-          .maybeSingle(),
-      ]);
-
-      if (!active) return;
-
-      const failedResult = [
-        projectResult,
-        invoiceResult,
-        proposalResult,
-        clientResult,
-        settingsResult,
-      ].find((result) => result.error);
-
-      if (failedResult) {
-        setError(failedResult.error.message);
-      } else {
-        setProjects(projectResult.data ?? []);
-        setInvoices(invoiceResult.data ?? []);
-        setProposals(proposalResult.data ?? []);
-        setClients(clientResult.data ?? []);
-        setBusinessName(settingsResult.data?.business_name || "");
-      }
-
-      setLoading(false);
+    async function load() {
+      await loadDashboard();
     }
 
-    void loadDashboard();
+    void load().then(() => {
+      if (!active) return;
+    });
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadDashboard]);
 
   const summary = useMemo(() => {
     const outstanding = invoices.reduce(
@@ -181,20 +191,13 @@ export default function DashboardPage() {
       (project) => project.status === "active",
     ).length;
 
-    const awaitingProposals = proposals.filter(
-      (proposal) => proposal.status === "sent",
-    ).length;
-
     const overdueInvoices = invoices.filter((invoice) => {
-      const balance =
-        Number(invoice.total) - Number(invoice.amount_paid);
+      const balance = Number(invoice.total) - Number(invoice.amount_paid);
 
       return (
         balance > 0 &&
-        invoice.due_date &&
-        new Date(`${invoice.due_date}T00:00:00`) < new Date(
-          new Date().toDateString(),
-        )
+        invoice.status !== "draft" &&
+        invoice.due_date < getLocalDateString()
       );
     });
 
@@ -202,10 +205,9 @@ export default function DashboardPage() {
       outstanding,
       received,
       activeProjects,
-      awaitingProposals,
       overdueInvoices,
     };
-  }, [invoices, projects, proposals]);
+  }, [invoices, projects]);
 
   const currency = invoices[0]?.currency || "USD";
 
@@ -225,7 +227,7 @@ export default function DashboardPage() {
             Good to see you{businessName ? ` at ${businessName}` : ""}
           </h1>
           <p className="mt-1 text-sm text-text-secondary">
-            Here's an overview of your freelance business.
+            Here&apos;s an overview of your freelance business.
           </p>
         </div>
 
@@ -500,7 +502,7 @@ function Metric({
   title: string;
   value: string;
   description: string;
-  icon: React.ReactNode;
+  icon: ReactNode;
 }) {
   return (
     <div className="rounded-xl border border-border bg-white p-5">
@@ -548,7 +550,7 @@ function QuickLink({
   text,
 }: {
   href: string;
-  icon: React.ReactNode;
+  icon: ReactNode;
   title: string;
   text: string;
 }) {

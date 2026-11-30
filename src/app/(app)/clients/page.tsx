@@ -1,20 +1,18 @@
+
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/browser";
+import type { Tables } from "@/types/database";
 import { Plus, Search, Users, Trash2, ArrowUpRight } from "lucide-react";
 
 const supabase = createClient();
 
-type ClientRow = {
-  id: string;
-  name: string;
-  company: string | null;
-  email: string | null;
-  phone: string | null;
-  created_at: string;
-};
+type ClientRow = Pick<
+  Tables<"clients">,
+  "id" | "name" | "company" | "email" | "phone" | "created_at"
+>;
 
 export default function ClientsPage() {
   const [clients, setClients] = useState<ClientRow[]>([]);
@@ -22,27 +20,25 @@ export default function ClientsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  async function loadClients() {
-    setLoading(true);
-    setError("");
-
-    const { data, error } = await supabase
+  const loadClients = useCallback(async () => {
+    const { data, error: fetchError } = await supabase
       .from("clients")
       .select("id, name, company, email, phone, created_at")
       .order("created_at", { ascending: false });
 
-    if (error) {
-      setError(error.message);
+    if (fetchError) {
+      setError(fetchError.message);
     } else {
-      setClients((data ?? []) as ClientRow[]);
+      setClients(data ?? []);
+      setError("");
     }
 
     setLoading(false);
-  }
+  }, []);
 
   useEffect(() => {
     void loadClients();
-  }, []);
+  }, [loadClients]);
 
   async function deleteClient(id: string) {
     const confirmed = window.confirm(
@@ -51,14 +47,19 @@ export default function ClientsPage() {
 
     if (!confirmed) return;
 
-    const { error } = await supabase.from("clients").delete().eq("id", id);
+    const { error: deleteError } = await supabase
+      .from("clients")
+      .delete()
+      .eq("id", id);
 
-    if (error) {
-      setError(error.message);
+    if (deleteError) {
+      setError(deleteError.message);
       return;
     }
 
-    setClients((current) => current.filter((client) => client.id !== id));
+    setClients((current) =>
+      current.filter((client) => client.id !== id),
+    );
   }
 
   const filteredClients = useMemo(() => {
@@ -68,8 +69,8 @@ export default function ClientsPage() {
 
     return clients.filter((client) =>
       [client.name, client.company, client.email]
-        .filter(Boolean)
-        .some((value) => value!.toLowerCase().includes(term)),
+        .filter((value): value is string => Boolean(value))
+        .some((value) => value.toLowerCase().includes(term)),
     );
   }, [clients, search]);
 
@@ -130,7 +131,10 @@ export default function ClientsPage() {
         </div>
 
         {error && (
-          <p role="alert" className="m-4 rounded-lg bg-red-50 p-3 text-sm text-danger">
+          <p
+            role="alert"
+            className="m-4 rounded-lg bg-red-50 p-3 text-sm text-danger"
+          >
             {error}
           </p>
         )}
@@ -159,7 +163,9 @@ export default function ClientsPage() {
                   <th className="px-5 py-3 font-medium">Client</th>
                   <th className="px-5 py-3 font-medium">Email</th>
                   <th className="px-5 py-3 font-medium">Phone</th>
-                  <th className="px-5 py-3 text-right font-medium">Actions</th>
+                  <th className="px-5 py-3 text-right font-medium">
+                    Actions
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">

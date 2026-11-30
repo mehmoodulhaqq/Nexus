@@ -1,7 +1,7 @@
 
 /**
  * Nexus database types.
- * Keep aligned with supabase/migrations/001_initial_schema.sql
+ * Aligned with supabase/migrations/20261130193052_initial_schema.sql
  */
 
 export type Json =
@@ -17,24 +17,22 @@ export type DateString = string;
 export type Timestamp = string;
 export type CurrencyCode = string;
 
-// Status and category types
-
 export type ProjectStatus =
-  | "ongoing"
+  | "active"
   | "completed"
   | "on_hold"
   | "cancelled";
 
 export type ProjectTaskStatus =
-  | "todo"
+  | "pending"
   | "in_progress"
-  | "done";
+  | "completed";
 
 export type InvoiceStatus =
   | "draft"
   | "sent"
-  | "partially_paid"
-  | "paid";
+  | "paid"
+  | "partially_paid";
 
 export type InvoiceDiscountType = "fixed" | "percent";
 
@@ -64,36 +62,32 @@ export type ActivityEntityType =
   | "project"
   | "invoice"
   | "proposal"
-  | "payment"
-  | "settings";
+  | "payment";
 
 // Database table interfaces
 
 export interface Profile {
   id: UUID;
-  full_name: string;
-  avatar_path: string | null;
+  full_name: string | null;
+  avatar_url: string | null;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
 
 export interface BusinessSettings {
+  id: UUID;
   user_id: UUID;
-  business_name: string | null;
-  professional_title: string | null;
-  logo_path: string | null;
-  contact_email: string | null;
+  business_name: string;
+  email: string | null;
   phone: string | null;
+  website: string | null;
   address: string | null;
-  website_url: string | null;
+  city: string | null;
+  country: string | null;
+  tax_number: string | null;
   default_currency: CurrencyCode;
-  date_format: string;
-  time_zone: string;
-  invoice_payment_terms_days: number;
-  default_payment_terms: string | null;
-  notification_preferences: Json;
-  ai_tone: string;
-  ai_language: string;
+  invoice_prefix: string;
+  proposal_prefix: string;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -106,8 +100,8 @@ export interface Client {
   email: string | null;
   phone: string | null;
   address: string | null;
+  website: string | null;
   notes: string | null;
-  archived_at: Timestamp | null;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -115,21 +109,17 @@ export interface Client {
 export interface Project {
   id: UUID;
   user_id: UUID;
-  client_id: UUID;
+  client_id: UUID | null;
   title: string;
   description: string | null;
-  requirements: string | null;
   category: string | null;
   status: ProjectStatus;
   progress: number;
+  budget: number;
+  currency: CurrencyCode;
   start_date: DateString | null;
   deadline: DateString | null;
   completed_at: Timestamp | null;
-  budget_amount: number | null;
-  budget_currency: CurrencyCode | null;
-  tools: string[];
-  cover_image_path: string | null;
-  final_project_url: string | null;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -141,8 +131,8 @@ export interface ProjectTask {
   title: string;
   description: string | null;
   status: ProjectTaskStatus;
-  due_date: DateString | null;
   position: number;
+  due_date: DateString | null;
   completed_at: Timestamp | null;
   created_at: Timestamp;
   updated_at: Timestamp;
@@ -152,10 +142,10 @@ export interface ProjectAttachment {
   id: UUID;
   user_id: UUID;
   project_id: UUID;
-  storage_path: string;
   file_name: string;
-  mime_type: string | null;
-  size_bytes: number | null;
+  file_path: string;
+  file_type: string | null;
+  file_size: number | null;
   created_at: Timestamp;
 }
 
@@ -167,20 +157,20 @@ export interface Invoice {
   invoice_number: string;
   status: InvoiceStatus;
   issue_date: DateString;
-  due_date: DateString | null;
+  due_date: DateString;
   currency: CurrencyCode;
-  payment_terms: string | null;
-  notes: string | null;
+  subtotal: number;
   discount_type: InvoiceDiscountType | null;
   discount_value: number;
-  tax_rate: number;
-  subtotal: number;
   discount_amount: number;
+  tax_rate: number;
   tax_amount: number;
-  total_amount: number;
-  client_snapshot: Json | null;
-  business_snapshot: Json | null;
-  sent_at: Timestamp | null;
+  total: number;
+  amount_paid: number;
+  notes: string | null;
+  payment_terms: string | null;
+  business_snapshot: Json;
+  client_snapshot: Json;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -191,8 +181,8 @@ export interface InvoiceItem {
   invoice_id: UUID;
   description: string;
   quantity: number;
-  unit_price: number;
-  line_total: number;
+  rate: number;
+  amount: number;
   position: number;
   created_at: Timestamp;
 }
@@ -203,7 +193,7 @@ export interface Payment {
   invoice_id: UUID;
   amount: number;
   payment_date: DateString;
-  method: string | null;
+  method: string;
   reference: string | null;
   note: string | null;
   created_at: Timestamp;
@@ -214,22 +204,21 @@ export interface Proposal {
   user_id: UUID;
   client_id: UUID;
   project_id: UUID | null;
-  title: string;
+  proposal_number: string;
   status: ProposalStatus;
-  overview: string | null;
+  title: string;
+  overview: string;
   requirements: string | null;
-  scope: string | null;
-  deliverables: string | null;
+  scope: string;
+  deliverables: Json;
   timeline: string | null;
-  pricing_details: string | null;
-  proposed_amount: number | null;
+  pricing: number | null;
   currency: CurrencyCode;
-  terms: string | null;
   valid_until: DateString | null;
-  accepted_at: Timestamp | null;
-  declined_at: Timestamp | null;
-  client_snapshot: Json | null;
-  business_snapshot: Json | null;
+  terms: string | null;
+  notes: string | null;
+  business_snapshot: Json;
+  client_snapshot: Json;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -261,7 +250,7 @@ export interface ActivityLog {
   entity_type: ActivityEntityType;
   entity_id: UUID | null;
   action: string;
-  summary: string;
+  description: string;
   metadata: Json;
   created_at: Timestamp;
 }
@@ -270,12 +259,15 @@ export interface ActivityLog {
 
 type TableDefinition<
   Row,
-  RequiredInsertKeys extends keyof Row
+  RequiredInsertKeys extends keyof Row,
 > = {
-  Row: Row;
-  Insert: Pick<Row, RequiredInsertKeys> &
-    Partial<Omit<Row, RequiredInsertKeys>>;
-  Update: Partial<Row>;
+  Row: Row & Record<string, unknown>;
+  Insert: (
+    Pick<Row, RequiredInsertKeys> &
+    Partial<Omit<Row, RequiredInsertKeys>>
+  ) &
+    Record<string, unknown>;
+  Update: Partial<Row> & Record<string, unknown>;
   Relationships: [];
 };
 
@@ -296,7 +288,7 @@ export interface Database {
 
       projects: TableDefinition<
         Project,
-        "user_id" | "client_id" | "title"
+        "user_id" | "title"
       >;
 
       project_tasks: TableDefinition<
@@ -306,12 +298,12 @@ export interface Database {
 
       project_attachments: TableDefinition<
         ProjectAttachment,
-        "user_id" | "project_id" | "storage_path" | "file_name"
+        "user_id" | "project_id" | "file_name" | "file_path"
       >;
 
       invoices: TableDefinition<
         Invoice,
-        "user_id" | "client_id" | "invoice_number" | "currency"
+        "user_id" | "client_id" | "invoice_number" | "due_date"
       >;
 
       invoice_items: TableDefinition<
@@ -326,7 +318,7 @@ export interface Database {
 
       proposals: TableDefinition<
         Proposal,
-        "user_id" | "client_id" | "title" | "currency"
+        "user_id" | "client_id" | "proposal_number" | "title"
       >;
 
       ai_conversations: TableDefinition<
@@ -341,7 +333,7 @@ export interface Database {
 
       activity_logs: TableDefinition<
         ActivityLog,
-        "user_id" | "entity_type" | "action" | "summary"
+        "user_id" | "entity_type" | "action" | "description"
       >;
     };
 
@@ -355,13 +347,13 @@ export interface Database {
 // Convenient Supabase type helpers
 
 export type Tables<
-  T extends keyof Database["public"]["Tables"]
+  T extends keyof Database["public"]["Tables"],
 > = Database["public"]["Tables"][T]["Row"];
 
 export type TablesInsert<
-  T extends keyof Database["public"]["Tables"]
+  T extends keyof Database["public"]["Tables"],
 > = Database["public"]["Tables"][T]["Insert"];
 
 export type TablesUpdate<
-  T extends keyof Database["public"]["Tables"]
+  T extends keyof Database["public"]["Tables"],
 > = Database["public"]["Tables"][T]["Update"];

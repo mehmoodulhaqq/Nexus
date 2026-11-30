@@ -1,13 +1,12 @@
-
 "use client";
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/browser";
 
-export default function ForgotPasswordPage() {
-  const supabase = createClient();
+const supabase = createClient();
 
+export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -19,22 +18,20 @@ export default function ForgotPasswordPage() {
     setMessage("");
     setLoading(true);
 
-    const { error } = await supabase.auth.resetPasswordForEmail(
-      email.trim(),
-      {
-        redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
-      }
-    );
+    const { error: resetError } =
+      await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/callback?next=/reset-password`,
+      });
 
     setLoading(false);
 
-    if (error) {
-      setError(error.message);
+    if (resetError) {
+      setError(resetError.message);
       return;
     }
 
     setMessage(
-      "If an account exists for this email, a password reset link will be sent."
+      "If an account exists for this email, a password reset link will be sent.",
     );
   }
 
@@ -45,22 +42,26 @@ export default function ForgotPasswordPage() {
           Reset your password
         </h1>
 
-        <p className="mt-2 mb-8 text-sm text-text-secondary">
-          Enter your account email and we'll send you a reset link.
+        <p className="mb-8 mt-2 text-sm text-text-secondary">
+          Enter your account email and we&apos;ll send you a reset link.
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <div>
-            <label htmlFor="email" className="mb-2 block text-sm font-medium">
+            <label
+              htmlFor="email"
+              className="mb-2 block text-sm font-medium"
+            >
               Email address
             </label>
+
             <input
               id="email"
               type="email"
               required
               autoComplete="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(event) => setEmail(event.target.value)}
               className="w-full rounded-lg border border-border px-3 py-2.5 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
               placeholder="you@example.com"
             />
@@ -73,7 +74,10 @@ export default function ForgotPasswordPage() {
           )}
 
           {message && (
-            <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-success">
+            <p
+              role="status"
+              className="rounded-lg bg-green-50 p-3 text-sm text-success"
+            >
               {message}
             </p>
           )}

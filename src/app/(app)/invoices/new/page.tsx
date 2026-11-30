@@ -5,9 +5,9 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/browser";
+import type { Tables } from "@/types/database";
 import {
   Button,
   FormField,
@@ -25,36 +25,30 @@ import { calculateInvoiceTotals } from "@/lib/calculations";
 import { formatCurrency } from "@/lib/utils";
 
 const supabase = createClient();
-const db = supabase as unknown as SupabaseClient<any>;
 
-type ClientOption = {
-  id: string;
-  name: string;
-  company: string | null;
-  email: string | null;
-  phone: string | null;
-  address: string | null;
-  website: string | null;
-};
+type ClientOption = Pick<
+  Tables<"clients">,
+  "id" | "name" | "company" | "email" | "phone" | "address" | "website"
+>;
 
-type ProjectOption = {
-  id: string;
-  title: string;
-  client_id: string | null;
-};
+type ProjectOption = Pick<
+  Tables<"projects">,
+  "id" | "title" | "client_id"
+>;
 
-type BusinessSettings = {
-  business_name: string;
-  email: string | null;
-  phone: string | null;
-  website: string | null;
-  address: string | null;
-  city: string | null;
-  country: string | null;
-  tax_number: string | null;
-  default_currency: string;
-  invoice_prefix: string;
-};
+type BusinessSettings = Pick<
+  Tables<"business_settings">,
+  | "business_name"
+  | "email"
+  | "phone"
+  | "website"
+  | "address"
+  | "city"
+  | "country"
+  | "tax_number"
+  | "default_currency"
+  | "invoice_prefix"
+>;
 
 type DiscountType = "none" | "fixed" | "percent";
 
@@ -80,7 +74,8 @@ function addDays(dateString: string, days: number) {
 
 function createInvoiceNumber(prefix: string, lastNumber: string | null) {
   const year = new Date().getFullYear();
-  const pattern = new RegExp(`^${prefix}-${year}-(\\d+)$`);
+  const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`^${escapedPrefix}-${year}-(\\d+)$`);
   const match = lastNumber?.match(pattern);
   const nextNumber = match ? Number(match[1]) + 1 : 1;
 
@@ -89,8 +84,6 @@ function createInvoiceNumber(prefix: string, lastNumber: string | null) {
 
 export default function NewInvoicePage() {
   const router = useRouter();
-
-  const today = getToday();
 
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
@@ -104,8 +97,8 @@ export default function NewInvoicePage() {
   const [projectId, setProjectId] = useState("");
 
   const [invoiceNumber, setInvoiceNumber] = useState("");
-  const [issueDate, setIssueDate] = useState(today);
-  const [dueDate, setDueDate] = useState(addDays(today, 14));
+  const [issueDate, setIssueDate] = useState(getToday);
+  const [dueDate, setDueDate] = useState(() => addDays(getToday(), 14));
   const [currency, setCurrency] = useState("USD");
   const [paymentTerms, setPaymentTerms] = useState("Payment due within 14 days.");
 
@@ -117,7 +110,7 @@ export default function NewInvoicePage() {
 
   const [items, setItems] = useState<InvoiceLineItemDraft[]>([
     {
-      id: crypto.randomUUID(),
+      id: "initial-line-item",
       description: "",
       quantity: 1,
       rate: 0,
@@ -125,32 +118,33 @@ export default function NewInvoicePage() {
   ]);
 
   useEffect(() => {
-    async function loadFormData() {
-      setLoading(true);
-      setError("");
+    let active = true;
 
+    async function loadFormData() {
       const [
         { data: clientData, error: clientError },
         { data: projectData, error: projectError },
         { data: settingsData, error: settingsError },
       ] = await Promise.all([
-        db
+        supabase
           .from("clients")
           .select("id, name, company, email, phone, address, website")
           .order("name"),
 
-        db
+        supabase
           .from("projects")
           .select("id, title, client_id")
           .order("created_at", { ascending: false }),
 
-        db
+        supabase
           .from("business_settings")
           .select(
             "business_name, email, phone, website, address, city, country, tax_number, default_currency, invoice_prefix",
           )
           .maybeSingle(),
       ]);
+
+      if (!active) return;
 
       if (clientError || projectError || settingsError) {
         setError(
@@ -163,45 +157,45 @@ export default function NewInvoicePage() {
         return;
       }
 
-      const loadedClients = (clientData ?? []) as ClientOption[];
-      const loadedProjects = (projectData ?? []) as ProjectOption[];
+      const settings = settingsData;
 
-      const settings = settingsData as BusinessSettings | null;
-
-      setClients(loadedClients);
-      setProjects(loadedProjects);
+      setClients(clientData ?? []);
+      setProjects(projectData ?? []);
       setBusiness(settings);
 
       if (settings?.default_currency) {
         setCurrency(settings.default_currency);
       }
 
-      if (settings?.invoice_prefix) {
-        const { data: lastInvoice } = await db
-          .from("invoices")
-          .select("invoice_number")
-          .like(
-            "invoice_number",
-            `${settings.invoice_prefix}-${new Date().getFullYear()}-%`,
-          )
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
+      const prefix = settings?.invoice_prefix || "INV";
+      const currentYear = new Date().getFullYear();
 
-        setInvoiceNumber(
-          createInvoiceNumber(
-            settings.invoice_prefix,
-            lastInvoice?.invoice_number ?? null,
-          ),
-        );
+      const { data: lastInvoice, error: lastInvoiceError } = await supabase
+        .from("invoices")
+        .select("invoice_number")
+        .like("invoice_number", `${prefix}-${currentYear}-%`)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (!active) return;
+
+      if (lastInvoiceError) {
+        setError(lastInvoiceError.message);
       } else {
-        setInvoiceNumber(createInvoiceNumber("INV", null));
+        setInvoiceNumber(
+          createInvoiceNumber(prefix, lastInvoice?.invoice_number ?? null),
+        );
       }
 
       setLoading(false);
     }
 
     void loadFormData();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const selectedClient = clients.find((client) => client.id === clientId);
@@ -295,7 +289,7 @@ export default function NewInvoicePage() {
     const {
       data: { user },
       error: authError,
-    } = await db.auth.getUser();
+    } = await supabase.auth.getUser();
 
     if (authError || !user) {
       setError("Your session has expired. Please sign in again.");
@@ -323,7 +317,7 @@ export default function NewInvoicePage() {
       website: selectedClient.website,
     };
 
-    const { data: invoice, error: invoiceError } = await db
+    const { data: invoice, error: invoiceError } = await supabase
       .from("invoices")
       .insert({
         user_id: user.id,
@@ -366,13 +360,12 @@ export default function NewInvoicePage() {
       position: index,
     }));
 
-    const { error: itemsError } = await db
+    const { error: itemsError } = await supabase
       .from("invoice_items")
       .insert(invoiceItems);
 
     if (itemsError) {
-      // Remove the incomplete invoice if its line items could not be saved.
-      await db.from("invoices").delete().eq("id", invoice.id);
+      await supabase.from("invoices").delete().eq("id", invoice.id);
 
       setError(itemsError.message);
       setSaving(false);

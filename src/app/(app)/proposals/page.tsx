@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -11,29 +10,29 @@ import {
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/browser";
-import { formatCurrency, formatDate, formatStatusLabel } from "@/lib/utils";
+import { formatCurrency, formatDate } from "@/lib/utils";
 import { StatusBadge } from "@/components/shared-ui";
+import type { Tables } from "@/types/database";
 
 const supabase = createClient();
-const db = supabase as any;
 
-type ProposalRow = {
-  id: string;
-  client_id: string;
-  proposal_number: string;
-  title: string;
-  status: "draft" | "sent" | "accepted" | "declined";
-  pricing: number | null;
-  currency: string;
-  valid_until: string | null;
-  created_at: string;
-};
+type ProposalRow = Pick<
+  Tables<"proposals">,
+  | "id"
+  | "client_id"
+  | "proposal_number"
+  | "title"
+  | "status"
+  | "pricing"
+  | "currency"
+  | "valid_until"
+  | "created_at"
+>;
 
-type ClientRow = {
-  id: string;
-  name: string;
-  company: string | null;
-};
+type ClientRow = Pick<
+  Tables<"clients">,
+  "id" | "name" | "company"
+>;
 
 type StatusFilter = "all" | ProposalRow["status"];
 
@@ -41,28 +40,35 @@ export default function ProposalsPage() {
   const [proposals, setProposals] = useState<ProposalRow[]>([]);
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [statusFilter, setStatusFilter] =
+    useState<StatusFilter>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let active = true;
+
     async function loadProposals() {
-      setLoading(true);
       setError("");
 
       const [
         { data: proposalData, error: proposalError },
         { data: clientData, error: clientError },
       ] = await Promise.all([
-        db
+        supabase
           .from("proposals")
           .select(
             "id, client_id, proposal_number, title, status, pricing, currency, valid_until, created_at",
           )
           .order("created_at", { ascending: false }),
 
-        db.from("clients").select("id, name, company").order("name"),
+        supabase
+          .from("clients")
+          .select("id, name, company")
+          .order("name"),
       ]);
+
+      if (!active) return;
 
       if (proposalError || clientError) {
         setError(
@@ -71,14 +77,18 @@ export default function ProposalsPage() {
             "Could not load proposals.",
         );
       } else {
-        setProposals((proposalData ?? []) as ProposalRow[]);
-        setClients((clientData ?? []) as ClientRow[]);
+        setProposals(proposalData ?? []);
+        setClients(clientData ?? []);
       }
 
       setLoading(false);
     }
 
     void loadProposals();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const clientMap = useMemo(
@@ -101,10 +111,13 @@ export default function ProposalsPage() {
           client?.company,
         ]
           .filter(Boolean)
-          .some((value) => String(value).toLowerCase().includes(term));
+          .some((value) =>
+            String(value).toLowerCase().includes(term),
+          );
 
       const matchesStatus =
-        statusFilter === "all" || proposal.status === statusFilter;
+        statusFilter === "all" ||
+        proposal.status === statusFilter;
 
       return matchesSearch && matchesStatus;
     });
@@ -113,10 +126,18 @@ export default function ProposalsPage() {
   const counts = useMemo(
     () => ({
       total: proposals.length,
-      draft: proposals.filter((item) => item.status === "draft").length,
-      sent: proposals.filter((item) => item.status === "sent").length,
-      accepted: proposals.filter((item) => item.status === "accepted").length,
-      declined: proposals.filter((item) => item.status === "declined").length,
+      draft: proposals.filter(
+        (item) => item.status === "draft",
+      ).length,
+      sent: proposals.filter(
+        (item) => item.status === "sent",
+      ).length,
+      accepted: proposals.filter(
+        (item) => item.status === "accepted",
+      ).length,
+      declined: proposals.filter(
+        (item) => item.status === "declined",
+      ).length,
     }),
     [proposals],
   );
@@ -129,7 +150,8 @@ export default function ProposalsPage() {
             Proposals
           </h1>
           <p className="mt-1 text-sm text-text-secondary">
-            Create proposals, track client decisions, and turn accepted work into projects.
+            Create proposals, track client decisions, and turn
+            accepted work into projects.
           </p>
         </div>
 
@@ -153,7 +175,9 @@ export default function ProposalsPage() {
             key={item.label}
             className="rounded-xl border border-border bg-white p-5"
           >
-            <p className="text-sm text-text-secondary">{item.label}</p>
+            <p className="text-sm text-text-secondary">
+              {item.label}
+            </p>
             <p className="mt-3 text-2xl font-bold text-text-main">
               {item.value}
             </p>
@@ -241,7 +265,9 @@ export default function ProposalsPage() {
                   <th className="px-5 py-3 font-medium">Amount</th>
                   <th className="px-5 py-3 font-medium">Valid until</th>
                   <th className="px-5 py-3 font-medium">Status</th>
-                  <th className="px-5 py-3 text-right font-medium">View</th>
+                  <th className="px-5 py-3 text-right font-medium">
+                    View
+                  </th>
                 </tr>
               </thead>
 
@@ -315,8 +341,9 @@ export default function ProposalsPage() {
       </div>
 
       <p className="text-xs text-text-secondary">
-        {counts.declined} declined proposal{counts.declined === 1 ? "" : "s"}.
-        Proposal statuses are tracked manually; changing a status does not send an email.
+        {counts.declined} declined proposal
+        {counts.declined === 1 ? "" : "s"}. Proposal statuses are
+        tracked manually; changing a status does not send an email.
       </p>
     </div>
   );

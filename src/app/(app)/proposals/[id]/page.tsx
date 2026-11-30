@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -10,43 +9,17 @@ import {
   CheckCircle2,
   FolderPlus,
 } from "lucide-react";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/browser";
 import { Button, StatusBadge } from "@/components/shared-ui";
-import {
-  formatCurrency,
-  formatDate,
-} from "@/lib/utils";
+import { formatCurrency, formatDate } from "@/lib/utils";
+import type { Json, Tables } from "@/types/database";
 
 const supabase = createClient();
-const db = supabase as unknown as SupabaseClient<any>;
 
-type ProposalRow = {
-  id: string;
-  user_id: string;
-  client_id: string;
-  project_id: string | null;
-  proposal_number: string;
-  status: "draft" | "sent" | "accepted" | "declined";
-  title: string;
-  overview: string;
-  requirements: string | null;
-  scope: string;
-  deliverables: unknown;
-  timeline: string | null;
-  pricing: number | null;
-  currency: string;
-  valid_until: string | null;
-  terms: string | null;
-  notes: string | null;
-  business_snapshot: Record<string, any>;
-  client_snapshot: Record<string, any>;
-  created_at: string;
-  updated_at: string;
-};
+type ProposalRow = Tables<"proposals">;
 
-function getDeliverables(value: unknown): string[] {
+function getDeliverables(value: Json): string[] {
   if (Array.isArray(value)) {
     return value.filter(
       (item): item is string => typeof item === "string",
@@ -55,9 +28,12 @@ function getDeliverables(value: unknown): string[] {
 
   if (typeof value === "string") {
     try {
-      const parsed = JSON.parse(value);
+      const parsed: unknown = JSON.parse(value);
+
       return Array.isArray(parsed)
-        ? parsed.filter((item): item is string => typeof item === "string")
+        ? parsed.filter(
+            (item): item is string => typeof item === "string",
+          )
         : [];
     } catch {
       return [];
@@ -67,45 +43,73 @@ function getDeliverables(value: unknown): string[] {
   return [];
 }
 
+function getSnapshotValue(
+  snapshot: Json,
+  key: string,
+): string | null {
+  if (
+    typeof snapshot !== "object" ||
+    snapshot === null ||
+    Array.isArray(snapshot)
+  ) {
+    return null;
+  }
+
+  const value = snapshot[key];
+
+  return typeof value === "string" ? value : null;
+}
+
 export default function ProposalDetailsPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const proposalId = params.id;
 
-  const [proposal, setProposal] = useState<ProposalRow | null>(null);
+  const [proposal, setProposal] =
+    useState<ProposalRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const loadProposal = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const loadProposal = useCallback(
+    async (isActive: () => boolean = () => true) => {
+      setLoading(true);
+      setError("");
 
-    const { data, error: fetchError } = await db
-      .from("proposals")
-      .select("*")
-      .eq("id", proposalId)
-      .single();
+      const { data, error: fetchError } = await supabase
+        .from("proposals")
+        .select("*")
+        .eq("id", proposalId)
+        .single();
 
-    if (fetchError || !data) {
-      setError(fetchError?.message || "Proposal not found.");
+      if (!isActive()) return;
+
+      if (fetchError || !data) {
+        setProposal(null);
+        setError(fetchError?.message || "Proposal not found.");
+        setLoading(false);
+        return;
+      }
+
+      setProposal(data);
       setLoading(false);
-      return;
-    }
-
-    setProposal(data as ProposalRow);
-    setLoading(false);
-  }, [proposalId]);
+    },
+    [proposalId],
+  );
 
   useEffect(() => {
-    void loadProposal();
+    let active = true;
+
+    void loadProposal(() => active);
+
+    return () => {
+      active = false;
+    };
   }, [loadProposal]);
 
-  async function updateStatus(
-    status: ProposalRow["status"],
-  ) {
-    if (!proposal) return;
+  async function updateStatus(status: ProposalRow["status"]) {
+    if (!proposal || saving) return;
 
     if (
       status === "accepted" &&
@@ -125,15 +129,14 @@ export default function ProposalDetailsPage() {
     setError("");
     setSuccess("");
 
-    const { error: updateError } = await db
+    const { error: updateError } = await supabase
       .from("proposals")
       .update({ status })
       .eq("id", proposalId);
 
-    setSaving(false);
-
     if (updateError) {
       setError(updateError.message);
+      setSaving(false);
       return;
     }
 
@@ -144,10 +147,13 @@ export default function ProposalDetailsPage() {
     );
 
     await loadProposal();
+    setSaving(false);
   }
 
   async function createProjectFromProposal() {
-    if (!proposal || proposal.status !== "accepted") return;
+    if (!proposal || proposal.status !== "accepted" || saving) {
+      return;
+    }
 
     if (proposal.project_id) {
       router.push(`/projects/${proposal.project_id}`);
@@ -167,7 +173,7 @@ export default function ProposalDetailsPage() {
     const {
       data: { user },
       error: authError,
-    } = await db.auth.getUser();
+    } = await supabase.auth.getUser();
 
     if (authError || !user) {
       setError("Your session has expired. Please sign in again.");
@@ -175,59 +181,74 @@ export default function ProposalDetailsPage() {
       return;
     }
 
-    const { data: project, error: projectError } = await db
-      .from("projects")
-      .insert({
-        user_id: user.id,
-        client_id: proposal.client_id,
-        title: proposal.title,
-        description: [
-          proposal.overview,
-          proposal.scope,
-          proposal.requirements
-            ? `Client requirements:\n${proposal.requirements}`
-            : "",
-          proposal.timeline
-            ? `Proposed timeline:\n${proposal.timeline}`
-            : "",
-          proposal.deliverables
-            ? `Deliverables:\n${getDeliverables(proposal.deliverables)
-                .map((item) => `- ${item}`)
-                .join("\n")}`
-            : "",
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
-        status: "active",
-        budget: proposal.pricing ?? 0,
-        currency: proposal.currency,
-        start_date: null,
-        deadline: null,
-      })
-      .select("id")
-      .single();
+    const deliverablesText = getDeliverables(
+      proposal.deliverables,
+    )
+      .map((item) => `- ${item}`)
+      .join("\n");
+
+    const projectDescription = [
+      proposal.overview,
+      proposal.scope,
+      proposal.requirements
+        ? `Client requirements:\n${proposal.requirements}`
+        : "",
+      proposal.timeline
+        ? `Proposed timeline:\n${proposal.timeline}`
+        : "",
+      deliverablesText
+        ? `Deliverables:\n${deliverablesText}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+
+    const { data: project, error: projectError } =
+      await supabase
+        .from("projects")
+        .insert({
+          user_id: user.id,
+          client_id: proposal.client_id,
+          title: proposal.title,
+          description: projectDescription,
+          status: "active",
+          budget: proposal.pricing ?? 0,
+          currency: proposal.currency,
+          start_date: null,
+          deadline: null,
+        })
+        .select("id")
+        .single();
 
     if (projectError || !project) {
-      setError(projectError?.message || "Could not create the project.");
+      setError(
+        projectError?.message || "Could not create the project.",
+      );
       setSaving(false);
       return;
     }
 
-    const { error: linkError } = await db
+    const { error: linkError } = await supabase
       .from("proposals")
       .update({ project_id: project.id })
       .eq("id", proposalId);
 
     if (linkError) {
-      // Avoid leaving an unlinked project if the proposal update fails.
-      await db.from("projects").delete().eq("id", project.id);
+      // Roll back the new project if linking it to the proposal fails.
+      const { error: rollbackError } = await supabase
+        .from("projects")
+        .delete()
+        .eq("id", project.id);
 
-      setError(linkError.message);
+      setError(
+        rollbackError
+          ? `${linkError.message} The new project could not be removed automatically.`
+          : linkError.message,
+      );
       setSaving(false);
       return;
     }
 
-    setSaving(false);
     router.push(`/projects/${project.id}`);
     router.refresh();
   }
@@ -256,8 +277,53 @@ export default function ProposalDetailsPage() {
     );
   }
 
-  const business = proposal.business_snapshot ?? {};
-  const client = proposal.client_snapshot ?? {};
+  const businessName =
+    getSnapshotValue(proposal.business_snapshot, "business_name") ||
+    "Your Business";
+  const businessEmail = getSnapshotValue(
+    proposal.business_snapshot,
+    "email",
+  );
+  const businessPhone = getSnapshotValue(
+    proposal.business_snapshot,
+    "phone",
+  );
+  const businessAddress = getSnapshotValue(
+    proposal.business_snapshot,
+    "address",
+  );
+  const businessWebsite = getSnapshotValue(
+    proposal.business_snapshot,
+    "website",
+  );
+  const businessCity = getSnapshotValue(
+    proposal.business_snapshot,
+    "city",
+  );
+  const businessCountry = getSnapshotValue(
+    proposal.business_snapshot,
+    "country",
+  );
+
+  const clientName =
+    getSnapshotValue(proposal.client_snapshot, "name") || "Client";
+  const clientCompany = getSnapshotValue(
+    proposal.client_snapshot,
+    "company",
+  );
+  const clientEmail = getSnapshotValue(
+    proposal.client_snapshot,
+    "email",
+  );
+  const clientPhone = getSnapshotValue(
+    proposal.client_snapshot,
+    "phone",
+  );
+  const clientAddress = getSnapshotValue(
+    proposal.client_snapshot,
+    "address",
+  );
+
   const deliverables = getDeliverables(proposal.deliverables);
 
   return (
@@ -316,17 +382,17 @@ export default function ProposalDetailsPage() {
         <div className="flex flex-col justify-between gap-6 border-b border-border pb-7 sm:flex-row">
           <div>
             <h2 className="text-xl font-bold tracking-tight text-text-main">
-              {business.business_name || "Your Business"}
+              {businessName}
             </h2>
 
             <div className="mt-2 space-y-1 text-xs leading-5 text-text-secondary">
-              {business.email && <p>{business.email}</p>}
-              {business.phone && <p>{business.phone}</p>}
-              {business.address && <p>{business.address}</p>}
-              {business.website && <p>{business.website}</p>}
-              {(business.city || business.country) && (
+              {businessEmail && <p>{businessEmail}</p>}
+              {businessPhone && <p>{businessPhone}</p>}
+              {businessAddress && <p>{businessAddress}</p>}
+              {businessWebsite && <p>{businessWebsite}</p>}
+              {(businessCity || businessCountry) && (
                 <p>
-                  {[business.city, business.country]
+                  {[businessCity, businessCountry]
                     .filter(Boolean)
                     .join(", ")}
                 </p>
@@ -355,22 +421,26 @@ export default function ProposalDetailsPage() {
               Prepared for
             </p>
             <p className="font-semibold text-text-main">
-              {client.name || "Client"}
+              {clientName}
             </p>
-            {client.company && (
+            {clientCompany && (
               <p className="text-sm text-text-secondary">
-                {client.company}
+                {clientCompany}
               </p>
             )}
-            {client.email && (
-              <p className="text-sm text-text-secondary">{client.email}</p>
+            {clientEmail && (
+              <p className="text-sm text-text-secondary">
+                {clientEmail}
+              </p>
             )}
-            {client.phone && (
-              <p className="text-sm text-text-secondary">{client.phone}</p>
+            {clientPhone && (
+              <p className="text-sm text-text-secondary">
+                {clientPhone}
+              </p>
             )}
-            {client.address && (
+            {clientAddress && (
               <p className="whitespace-pre-line text-sm text-text-secondary">
-                {client.address}
+                {clientAddress}
               </p>
             )}
           </div>
@@ -452,7 +522,9 @@ export default function ProposalDetailsPage() {
 
         <div className="mt-8 border-t border-border pt-6">
           <div className="ml-auto max-w-sm">
-            <p className="text-sm text-text-secondary">Proposed investment</p>
+            <p className="text-sm text-text-secondary">
+              Proposed investment
+            </p>
             <p className="mt-2 text-2xl font-bold text-text-main">
               {proposal.pricing === null
                 ? "To be discussed"
@@ -492,8 +564,8 @@ export default function ProposalDetailsPage() {
           Proposal actions
         </h2>
         <p className="mt-1 text-sm text-text-secondary">
-          Update the proposal's status as you communicate with your client.
-          These actions do not send emails or create payments.
+          Update the proposal's status as you communicate with your
+          client. These actions do not send emails or create payments.
         </p>
 
         <div className="mt-5 flex flex-wrap gap-3">
@@ -501,6 +573,7 @@ export default function ProposalDetailsPage() {
             <Button
               onClick={() => updateStatus("sent")}
               loading={saving}
+              disabled={saving}
             >
               Mark as sent
             </Button>
@@ -512,6 +585,7 @@ export default function ProposalDetailsPage() {
               <Button
                 onClick={() => updateStatus("accepted")}
                 loading={saving}
+                disabled={saving}
               >
                 Mark as accepted
               </Button>
@@ -520,14 +594,15 @@ export default function ProposalDetailsPage() {
                 variant="outline"
                 onClick={() => updateStatus("declined")}
                 loading={saving}
+                disabled={saving}
               >
                 Mark as declined
               </Button>
             </>
           )}
 
-          {proposal.status === "accepted" && (
-            proposal.project_id ? (
+          {proposal.status === "accepted" &&
+            (proposal.project_id ? (
               <Link
                 href={`/projects/${proposal.project_id}`}
                 className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover"
@@ -538,12 +613,12 @@ export default function ProposalDetailsPage() {
               <Button
                 onClick={createProjectFromProposal}
                 loading={saving}
+                disabled={saving}
                 leftIcon={<FolderPlus size={16} />}
               >
                 Create project
               </Button>
-            )
-          )}
+            ))}
         </div>
       </section>
     </div>

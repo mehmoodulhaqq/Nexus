@@ -58,7 +58,6 @@ type Attachment = {
 
 export default function ProjectDetailsPage() {
   const params = useParams<{ id: string }>();
-  const router = useRouter();
   const projectId = params.id;
 
   const [project, setProject] = useState<Project | null>(null);
@@ -241,10 +240,11 @@ export default function ProjectDetailsPage() {
       return;
     }
 
-    const updatedTasks = tasks.map((item) =>
-      item.id === task.id ? { ...item, status: nextStatus } : item,
-    );
-
+    const updatedTasks: Task[] = tasks.map((item): Task =>
+  item.id === task.id
+    ? { ...item, status: nextStatus }
+    : item,
+);
     setTasks(updatedTasks);
 
     const completedCount = updatedTasks.filter(

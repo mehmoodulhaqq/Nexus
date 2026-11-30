@@ -24,9 +24,8 @@ export interface ConversationMessage {
 export async function getAIConversations() {
   const user = await requireUser();
   const supabase = await createClient();
-  const db = supabase as any;
 
-  const { data, error } = await db
+  const { data, error } = await supabase
     .from("ai_conversations")
     .select(
       "id, title, tool, context_type, context_id, created_at, updated_at",
@@ -45,7 +44,7 @@ export async function getAIConversations() {
 
   return {
     success: true as const,
-    data: (data ?? []) as ConversationSummary[],
+    data: data ?? [],
   };
 }
 
@@ -54,7 +53,6 @@ export async function getAIConversationMessages(
 ) {
   const user = await requireUser();
   const supabase = await createClient();
-  const db = supabase as any;
 
   if (!conversationId) {
     return {
@@ -64,12 +62,13 @@ export async function getAIConversationMessages(
     };
   }
 
-  const { data: conversation, error: conversationError } = await db
-    .from("ai_conversations")
-    .select("id")
-    .eq("id", conversationId)
-    .eq("user_id", user.id)
-    .maybeSingle();
+  const { data: conversation, error: conversationError } =
+    await supabase
+      .from("ai_conversations")
+      .select("id")
+      .eq("id", conversationId)
+      .eq("user_id", user.id)
+      .maybeSingle();
 
   if (conversationError || !conversation) {
     return {
@@ -79,7 +78,7 @@ export async function getAIConversationMessages(
     };
   }
 
-  const { data, error } = await db
+  const { data, error } = await supabase
     .from("ai_messages")
     .select("id, role, content, created_at")
     .eq("conversation_id", conversationId)
@@ -96,14 +95,13 @@ export async function getAIConversationMessages(
 
   return {
     success: true as const,
-    data: (data ?? []) as ConversationMessage[],
+    data: data ?? [],
   };
 }
 
 export async function deleteAIConversation(conversationId: string) {
   const user = await requireUser();
   const supabase = await createClient();
-  const db = supabase as any;
 
   if (!conversationId) {
     return {
@@ -112,7 +110,7 @@ export async function deleteAIConversation(conversationId: string) {
     };
   }
 
-  const { error } = await db
+  const { error } = await supabase
     .from("ai_conversations")
     .delete()
     .eq("id", conversationId)

@@ -5,7 +5,6 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/browser";
 import {
@@ -16,9 +15,6 @@ import {
 } from "@/components/shared-ui";
 
 const supabase = createClient();
-
-// Temporary compatibility bridge until database.ts matches the SQL migration.
-const db = supabase as unknown as SupabaseClient<any>;
 
 export default function NewClientPage() {
   const router = useRouter();
@@ -54,7 +50,7 @@ export default function NewClientPage() {
     const {
       data: { user },
       error: authError,
-    } = await db.auth.getUser();
+    } = await supabase.auth.getUser();
 
     if (authError || !user) {
       setError("Your session has expired. Please sign in again.");
@@ -62,7 +58,7 @@ export default function NewClientPage() {
       return;
     }
 
-    const { data, error: insertError } = await db
+    const { data, error: insertError } = await supabase
       .from("clients")
       .insert({
         user_id: user.id,

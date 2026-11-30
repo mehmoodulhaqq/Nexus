@@ -3,11 +3,11 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { ArrowLeft, Printer, CheckCircle2 } from "lucide-react";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/browser";
+import type { Json, Tables } from "@/types/database";
 import { Button, FormField, Input, Select, Textarea } from "@/components/shared-ui";
 import {
   calculateBalanceDue,
@@ -17,48 +17,25 @@ import {
 import { formatCurrency, formatDate } from "@/lib/utils";
 
 const supabase = createClient();
-const db = supabase as unknown as SupabaseClient<any>;
 
-type InvoiceRow = {
-  id: string;
-  invoice_number: string;
-  client_id: string;
-  project_id: string | null;
-  status: "draft" | "sent" | "partially_paid" | "paid";
-  issue_date: string;
-  due_date: string;
-  currency: string;
-  subtotal: number;
-  discount_type: "fixed" | "percent" | null;
-  discount_value: number;
-  discount_amount: number;
-  tax_rate: number;
-  tax_amount: number;
-  total: number;
-  amount_paid: number;
-  notes: string | null;
-  payment_terms: string | null;
-  client_snapshot: Record<string, any>;
-  business_snapshot: Record<string, any>;
-  created_at: string;
-};
+type InvoiceRow = Tables<"invoices">;
 
-type InvoiceItem = {
-  id: string;
-  description: string;
-  quantity: number;
-  rate: number;
-  amount: number;
-  position: number;
-};
+type InvoiceItem = Pick<
+  Tables<"invoice_items">,
+  "id" | "description" | "quantity" | "rate" | "amount" | "position"
+>;
 
-type Payment = {
-  id: string;
-  amount: number;
+type Payment = Pick<
+  Tables<"payments">,
+  "id" | "amount" | "payment_date" | "method" | "reference" | "note"
+>;
+
+type PaymentForm = {
+  amount: string;
   payment_date: string;
-  method: string | null;
-  reference: string | null;
-  note: string | null;
+  method: string;
+  reference: string;
+  note: string;
 };
 
 const paymentMethods = [
@@ -77,9 +54,21 @@ function getToday() {
   return `${year}-${month}-${day}`;
 }
 
+function getSnapshotText(snapshot: Json, key: string): string | null {
+  if (
+    typeof snapshot !== "object" ||
+    snapshot === null ||
+    Array.isArray(snapshot)
+  ) {
+    return null;
+  }
+
+  const value = snapshot[key];
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
 export default function InvoiceDetailsPage() {
   const params = useParams<{ id: string }>();
-  const router = useRouter();
   const invoiceId = params.id;
 
   const [invoice, setInvoice] = useState<InvoiceRow | null>(null);
@@ -91,7 +80,7 @@ export default function InvoiceDetailsPage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const [paymentForm, setPaymentForm] = useState({
+  const [paymentForm, setPaymentForm] = useState<PaymentForm>({
     amount: "",
     payment_date: getToday(),
     method: "bank_transfer",
@@ -100,23 +89,20 @@ export default function InvoiceDetailsPage() {
   });
 
   const loadInvoice = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
     const [
       { data: invoiceData, error: invoiceError },
       { data: itemData, error: itemError },
       { data: paymentData, error: paymentError },
     ] = await Promise.all([
-      db.from("invoices").select("*").eq("id", invoiceId).single(),
+      supabase.from("invoices").select("*").eq("id", invoiceId).single(),
 
-      db
+      supabase
         .from("invoice_items")
         .select("id, description, quantity, rate, amount, position")
         .eq("invoice_id", invoiceId)
         .order("position"),
 
-      db
+      supabase
         .from("payments")
         .select("id, amount, payment_date, method, reference, note")
         .eq("invoice_id", invoiceId)
@@ -130,19 +116,35 @@ export default function InvoiceDetailsPage() {
     }
 
     if (itemError || paymentError) {
-      setError(itemError?.message || paymentError?.message || "Could not load invoice details.");
+      setError(
+        itemError?.message ||
+          paymentError?.message ||
+          "Could not load invoice details.",
+      );
       setLoading(false);
       return;
     }
 
-    setInvoice(invoiceData as InvoiceRow);
-    setItems((itemData ?? []) as InvoiceItem[]);
-    setPayments((paymentData ?? []) as Payment[]);
+    setInvoice(invoiceData);
+    setItems(itemData ?? []);
+    setPayments(paymentData ?? []);
+    setError("");
     setLoading(false);
   }, [invoiceId]);
 
   useEffect(() => {
-    void loadInvoice();
+    let active = true;
+
+    async function load() {
+      await loadInvoice();
+      if (!active) return;
+    }
+
+    void load();
+
+    return () => {
+      active = false;
+    };
   }, [loadInvoice]);
 
   const total = Number(invoice?.total ?? 0);
@@ -161,7 +163,7 @@ export default function InvoiceDetailsPage() {
     setError("");
     setSuccess("");
 
-    const { error: updateError } = await db
+    const { error: updateError } = await supabase
       .from("invoices")
       .update({ status: "sent" })
       .eq("id", invoiceId);
@@ -202,7 +204,7 @@ export default function InvoiceDetailsPage() {
     const {
       data: { user },
       error: authError,
-    } = await db.auth.getUser();
+    } = await supabase.auth.getUser();
 
     if (authError || !user) {
       setError("Your session has expired. Please sign in again.");
@@ -222,7 +224,7 @@ export default function InvoiceDetailsPage() {
           ? "partially_paid"
           : invoice.status;
 
-    const { data: payment, error: paymentError } = await db
+    const { data: payment, error: paymentError } = await supabase
       .from("payments")
       .insert({
         user_id: user.id,
@@ -242,7 +244,7 @@ export default function InvoiceDetailsPage() {
       return;
     }
 
-    const { error: updateError } = await db
+    const { error: updateError } = await supabase
       .from("invoices")
       .update({
         amount_paid: nextAmountPaid,
@@ -251,8 +253,7 @@ export default function InvoiceDetailsPage() {
       .eq("id", invoiceId);
 
     if (updateError) {
-      // Roll back the payment record if the invoice update fails.
-      await db.from("payments").delete().eq("id", payment.id);
+      await supabase.from("payments").delete().eq("id", payment.id);
 
       setError(updateError.message);
       setSaving(false);
@@ -293,8 +294,20 @@ export default function InvoiceDetailsPage() {
     );
   }
 
-  const client = invoice.client_snapshot ?? {};
-  const business = invoice.business_snapshot ?? {};
+  const clientName = getSnapshotText(invoice.client_snapshot, "name");
+  const clientCompany = getSnapshotText(invoice.client_snapshot, "company");
+  const clientEmail = getSnapshotText(invoice.client_snapshot, "email");
+  const clientPhone = getSnapshotText(invoice.client_snapshot, "phone");
+  const clientAddress = getSnapshotText(invoice.client_snapshot, "address");
+
+  const businessName = getSnapshotText(invoice.business_snapshot, "business_name");
+  const businessEmail = getSnapshotText(invoice.business_snapshot, "email");
+  const businessPhone = getSnapshotText(invoice.business_snapshot, "phone");
+  const businessWebsite = getSnapshotText(invoice.business_snapshot, "website");
+  const businessAddress = getSnapshotText(invoice.business_snapshot, "address");
+  const businessCity = getSnapshotText(invoice.business_snapshot, "city");
+  const businessCountry = getSnapshotText(invoice.business_snapshot, "country");
+  const businessTaxNumber = getSnapshotText(invoice.business_snapshot, "tax_number");
 
   const statusLabel = overdue
     ? "Overdue"
@@ -378,17 +391,17 @@ export default function InvoiceDetailsPage() {
               From
             </p>
             <h2 className="mt-3 font-semibold text-text-main">
-              {business.business_name || "Your business"}
+              {businessName || "Your business"}
             </h2>
             <div className="mt-2 space-y-1 text-sm text-text-secondary">
-              {business.email && <p>{business.email}</p>}
-              {business.phone && <p>{business.phone}</p>}
-              {business.website && <p>{business.website}</p>}
-              {business.address && <p>{business.address}</p>}
-              {(business.city || business.country) && (
-                <p>{[business.city, business.country].filter(Boolean).join(", ")}</p>
+              {businessEmail && <p>{businessEmail}</p>}
+              {businessPhone && <p>{businessPhone}</p>}
+              {businessWebsite && <p>{businessWebsite}</p>}
+              {businessAddress && <p>{businessAddress}</p>}
+              {(businessCity || businessCountry) && (
+                <p>{[businessCity, businessCountry].filter(Boolean).join(", ")}</p>
               )}
-              {business.tax_number && <p>Tax number: {business.tax_number}</p>}
+              {businessTaxNumber && <p>Tax number: {businessTaxNumber}</p>}
             </div>
           </div>
 
@@ -397,13 +410,13 @@ export default function InvoiceDetailsPage() {
               Bill to
             </p>
             <h2 className="mt-3 font-semibold text-text-main">
-              {client.name || "Client"}
+              {clientName || "Client"}
             </h2>
             <div className="mt-2 space-y-1 text-sm text-text-secondary">
-              {client.company && <p>{client.company}</p>}
-              {client.email && <p>{client.email}</p>}
-              {client.phone && <p>{client.phone}</p>}
-              {client.address && <p>{client.address}</p>}
+              {clientCompany && <p>{clientCompany}</p>}
+              {clientEmail && <p>{clientEmail}</p>}
+              {clientPhone && <p>{clientPhone}</p>}
+              {clientAddress && <p>{clientAddress}</p>}
             </div>
           </div>
         </div>
@@ -537,7 +550,7 @@ export default function InvoiceDetailsPage() {
                       {formatCurrency(Number(payment.amount), invoice.currency)}
                     </p>
                     <p className="mt-1 text-xs capitalize text-text-secondary">
-                      {(payment.method || "other").replace("_", " ")} ·{" "}
+                      {payment.method.replace("_", " ")} ·{" "}
                       {formatDate(payment.payment_date)}
                     </p>
                     {payment.reference && (

@@ -1,18 +1,15 @@
-
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Plus, X } from "lucide-react";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/browser";
 import {
   Button,
   FormField,
   Input,
-  Select,
   Textarea,
 } from "@/components/shared-ui";
 import {
@@ -21,34 +18,39 @@ import {
   type RecordOption,
   type ProjectOption,
 } from "@/components/record-forms";
+import type { Tables } from "@/types/database";
 
 const supabase = createClient();
-const db = supabase as unknown as SupabaseClient<any>;
 
-type ClientRow = RecordOption & {
-  company: string | null;
-  email: string | null;
-  phone: string | null;
-  address: string | null;
-  website: string | null;
-};
+type ClientRow = Pick<
+  Tables<"clients">,
+  | "id"
+  | "name"
+  | "company"
+  | "email"
+  | "phone"
+  | "address"
+  | "website"
+>;
 
-type ProjectRow = ProjectOption & {
-  client_id: string | null;
-};
+type ProjectRow = Pick<
+  Tables<"projects">,
+  "id" | "title" | "client_id"
+>;
 
-type BusinessSettings = {
-  business_name: string;
-  email: string | null;
-  phone: string | null;
-  website: string | null;
-  address: string | null;
-  city: string | null;
-  country: string | null;
-  tax_number: string | null;
-  default_currency: string;
-  proposal_prefix: string;
-};
+type BusinessSettings = Pick<
+  Tables<"business_settings">,
+  | "business_name"
+  | "email"
+  | "phone"
+  | "website"
+  | "address"
+  | "city"
+  | "country"
+  | "tax_number"
+  | "default_currency"
+  | "proposal_prefix"
+>;
 
 function getToday() {
   const date = new Date();
@@ -59,9 +61,18 @@ function getToday() {
   return `${year}-${month}-${day}`;
 }
 
-function createProposalNumber(prefix: string, lastNumber: string | null) {
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function createProposalNumber(
+  prefix: string,
+  lastNumber: string | null,
+) {
   const year = new Date().getFullYear();
-  const pattern = new RegExp(`^${prefix}-${year}-(\\d+)$`);
+  const pattern = new RegExp(
+    `^${escapeRegExp(prefix)}-${year}-(\\d+)$`,
+  );
   const match = lastNumber?.match(pattern);
   const nextNumber = match ? Number(match[1]) + 1 : 1;
 
@@ -73,7 +84,8 @@ export default function NewProposalPage() {
 
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [projects, setProjects] = useState<ProjectRow[]>([]);
-  const [business, setBusiness] = useState<BusinessSettings | null>(null);
+  const [business, setBusiness] =
+    useState<BusinessSettings | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -96,8 +108,9 @@ export default function NewProposalPage() {
   const [notes, setNotes] = useState("");
 
   useEffect(() => {
+    let active = true;
+
     async function loadFormData() {
-      setLoading(true);
       setError("");
 
       const [
@@ -105,23 +118,25 @@ export default function NewProposalPage() {
         { data: projectData, error: projectError },
         { data: settingsData, error: settingsError },
       ] = await Promise.all([
-        db
+        supabase
           .from("clients")
           .select("id, name, company, email, phone, address, website")
           .order("name"),
 
-        db
+        supabase
           .from("projects")
           .select("id, title, client_id")
           .order("created_at", { ascending: false }),
 
-        db
+        supabase
           .from("business_settings")
           .select(
             "business_name, email, phone, website, address, city, country, tax_number, default_currency, proposal_prefix",
           )
           .maybeSingle(),
       ]);
+
+      if (!active) return;
 
       if (clientError || projectError || settingsError) {
         setError(
@@ -134,9 +149,9 @@ export default function NewProposalPage() {
         return;
       }
 
-      const loadedClients = (clientData ?? []) as ClientRow[];
-      const loadedProjects = (projectData ?? []) as ProjectRow[];
-      const settings = settingsData as BusinessSettings | null;
+      const loadedClients = clientData ?? [];
+      const loadedProjects = projectData ?? [];
+      const settings = settingsData;
 
       setClients(loadedClients);
       setProjects(loadedProjects);
@@ -147,17 +162,18 @@ export default function NewProposalPage() {
       }
 
       const prefix = settings?.proposal_prefix || "PROP";
+      const year = new Date().getFullYear();
 
-      const { data: lastProposal, error: numberError } = await db
-        .from("proposals")
-        .select("proposal_number")
-        .like(
-          "proposal_number",
-          `${prefix}-${new Date().getFullYear()}-%`,
-        )
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+      const { data: lastProposal, error: numberError } =
+        await supabase
+          .from("proposals")
+          .select("proposal_number")
+          .like("proposal_number", `${prefix}-${year}-%`)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+      if (!active) return;
 
       if (numberError) {
         setError(numberError.message);
@@ -174,12 +190,19 @@ export default function NewProposalPage() {
     }
 
     void loadFormData();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const selectedClient = clients.find((client) => client.id === clientId);
+  const selectedClient = clients.find(
+    (client) => client.id === clientId,
+  );
 
   const availableProjects = projects.filter(
-    (project) => !project.client_id || project.client_id === clientId,
+    (project) =>
+      !project.client_id || project.client_id === clientId,
   );
 
   function updateDeliverable(index: number, value: string) {
@@ -202,7 +225,9 @@ export default function NewProposalPage() {
     );
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(
+    event: FormEvent<HTMLFormElement>,
+  ) {
     event.preventDefault();
     setError("");
 
@@ -247,21 +272,21 @@ export default function NewProposalPage() {
       return;
     }
 
-    const cleanDeliverables = deliverables
-      .map((item) => item.trim())
-      .filter(Boolean);
-
     if (validUntil && validUntil < getToday()) {
       setError("The validity date cannot be in the past.");
       return;
     }
+
+    const cleanDeliverables = deliverables
+      .map((item) => item.trim())
+      .filter(Boolean);
 
     setSaving(true);
 
     const {
       data: { user },
       error: authError,
-    } = await db.auth.getUser();
+    } = await supabase.auth.getUser();
 
     if (authError || !user) {
       setError("Your session has expired. Please sign in again.");
@@ -289,30 +314,31 @@ export default function NewProposalPage() {
       website: selectedClient.website,
     };
 
-    const { data: proposal, error: insertError } = await db
-      .from("proposals")
-      .insert({
-        user_id: user.id,
-        client_id: clientId,
-        project_id: projectId || null,
-        proposal_number: proposalNumber.trim(),
-        status: "draft",
-        title: title.trim(),
-        overview: overview.trim(),
-        requirements: requirements.trim() || null,
-        scope: scope.trim(),
-        deliverables: cleanDeliverables,
-        timeline: timeline.trim() || null,
-        pricing: pricingValue,
-        currency,
-        valid_until: validUntil || null,
-        terms: terms.trim() || null,
-        notes: notes.trim() || null,
-        business_snapshot: businessSnapshot,
-        client_snapshot: clientSnapshot,
-      })
-      .select("id")
-      .single();
+    const { data: proposal, error: insertError } =
+      await supabase
+        .from("proposals")
+        .insert({
+          user_id: user.id,
+          client_id: clientId,
+          project_id: projectId || null,
+          proposal_number: proposalNumber.trim(),
+          status: "draft",
+          title: title.trim(),
+          overview: overview.trim(),
+          requirements: requirements.trim() || null,
+          scope: scope.trim(),
+          deliverables: cleanDeliverables,
+          timeline: timeline.trim() || null,
+          pricing: pricingValue,
+          currency,
+          valid_until: validUntil || null,
+          terms: terms.trim() || null,
+          notes: notes.trim() || null,
+          business_snapshot: businessSnapshot,
+          client_snapshot: clientSnapshot,
+        })
+        .select("id")
+        .single();
 
     setSaving(false);
 
@@ -348,9 +374,19 @@ export default function NewProposalPage() {
           Create proposal
         </h1>
         <p className="mt-1 text-sm text-text-secondary">
-          Prepare a clear offer outlining the work, deliverables, timeline, and price.
+          Prepare a clear offer outlining the work, deliverables,
+          timeline, and price.
         </p>
       </div>
+
+      {error && (
+        <p
+          role="alert"
+          className="rounded-lg bg-red-50 p-3 text-sm text-danger"
+        >
+          {error}
+        </p>
+      )}
 
       {clients.length === 0 ? (
         <div className="rounded-xl border border-border bg-white p-8 text-center">
@@ -379,7 +415,7 @@ export default function NewProposalPage() {
 
             <div className="grid gap-5 sm:grid-cols-2">
               <ClientPicker
-                clients={clients}
+                clients={clients satisfies RecordOption[]}
                 value={clientId}
                 onChange={(value) => {
                   setClientId(value);
@@ -388,7 +424,7 @@ export default function NewProposalPage() {
               />
 
               <ProjectPicker
-                projects={availableProjects}
+                projects={availableProjects satisfies ProjectOption[]}
                 value={projectId}
                 onChange={setProjectId}
               />
@@ -408,7 +444,11 @@ export default function NewProposalPage() {
                 />
               </FormField>
 
-              <FormField label="Currency" htmlFor="currency" required>
+              <FormField
+                label="Currency"
+                htmlFor="currency"
+                required
+              >
                 <Input
                   id="currency"
                   required
@@ -421,13 +461,19 @@ export default function NewProposalPage() {
               </FormField>
 
               <div className="sm:col-span-2">
-                <FormField label="Proposal title" htmlFor="title" required>
+                <FormField
+                  label="Proposal title"
+                  htmlFor="title"
+                  required
+                >
                   <Input
                     id="title"
                     required
                     maxLength={200}
                     value={title}
-                    onChange={(event) => setTitle(event.target.value)}
+                    onChange={(event) =>
+                      setTitle(event.target.value)
+                    }
                     placeholder="e.g. Website design and development"
                   />
                 </FormField>
@@ -443,18 +489,25 @@ export default function NewProposalPage() {
                   type="date"
                   min={getToday()}
                   value={validUntil}
-                  onChange={(event) => setValidUntil(event.target.value)}
+                  onChange={(event) =>
+                    setValidUntil(event.target.value)
+                  }
                 />
               </FormField>
 
-              <FormField label="Proposed price" htmlFor="pricing">
+              <FormField
+                label="Proposed price"
+                htmlFor="pricing"
+              >
                 <Input
                   id="pricing"
                   type="number"
                   min="0"
                   step="0.01"
                   value={pricing}
-                  onChange={(event) => setPricing(event.target.value)}
+                  onChange={(event) =>
+                    setPricing(event.target.value)
+                  }
                   placeholder="Leave blank if not yet decided"
                 />
               </FormField>
@@ -479,17 +532,24 @@ export default function NewProposalPage() {
                 rows={4}
                 required
                 value={overview}
-                onChange={(event) => setOverview(event.target.value)}
+                onChange={(event) =>
+                  setOverview(event.target.value)
+                }
                 placeholder="Introduce the project and explain what you propose to achieve..."
               />
             </FormField>
 
-            <FormField label="Requirements" htmlFor="requirements">
+            <FormField
+              label="Requirements"
+              htmlFor="requirements"
+            >
               <Textarea
                 id="requirements"
                 rows={4}
                 value={requirements}
-                onChange={(event) => setRequirements(event.target.value)}
+                onChange={(event) =>
+                  setRequirements(event.target.value)
+                }
                 placeholder="What has the client requested? What are their needs?"
               />
             </FormField>
@@ -505,7 +565,9 @@ export default function NewProposalPage() {
                 rows={5}
                 required
                 value={scope}
-                onChange={(event) => setScope(event.target.value)}
+                onChange={(event) =>
+                  setScope(event.target.value)
+                }
                 placeholder="Describe the work, stages, and responsibilities..."
               />
             </FormField>
@@ -521,7 +583,10 @@ export default function NewProposalPage() {
               </div>
 
               {deliverables.map((item, index) => (
-                <div key={index} className="flex items-center gap-2">
+                <div
+                  key={index}
+                  className="flex items-center gap-2"
+                >
                   <Input
                     value={item}
                     onChange={(event) =>
@@ -556,7 +621,9 @@ export default function NewProposalPage() {
                 id="timeline"
                 rows={3}
                 value={timeline}
-                onChange={(event) => setTimeline(event.target.value)}
+                onChange={(event) =>
+                  setTimeline(event.target.value)
+                }
                 placeholder="e.g. Week 1: Planning, Week 2: Design, Week 3: Development..."
               />
             </FormField>
@@ -569,7 +636,10 @@ export default function NewProposalPage() {
               Terms and notes
             </h2>
 
-            <FormField label="Terms and conditions" htmlFor="terms">
+            <FormField
+              label="Terms and conditions"
+              htmlFor="terms"
+            >
               <Textarea
                 id="terms"
                 rows={4}
@@ -579,7 +649,10 @@ export default function NewProposalPage() {
               />
             </FormField>
 
-            <FormField label="Internal notes" htmlFor="notes">
+            <FormField
+              label="Internal notes"
+              htmlFor="notes"
+            >
               <Textarea
                 id="notes"
                 rows={3}
@@ -589,15 +662,6 @@ export default function NewProposalPage() {
               />
             </FormField>
           </section>
-
-          {error && (
-            <p
-              role="alert"
-              className="rounded-lg bg-red-50 p-3 text-sm text-danger"
-            >
-              {error}
-            </p>
-          )}
 
           <div className="flex justify-end gap-3 border-t border-border pt-5">
             <Link
