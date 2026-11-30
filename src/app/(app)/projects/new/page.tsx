@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
@@ -14,6 +15,20 @@ type ClientOption = {
   company: string | null;
 };
 
+type ProjectStatus = "active" | "on_hold" | "completed" | "cancelled";
+
+type ProjectForm = {
+  title: string;
+  client_id: string;
+  description: string;
+  category: string;
+  status: ProjectStatus;
+  budget: string;
+  currency: string;
+  start_date: string;
+  deadline: string;
+};
+
 export default function NewProjectPage() {
   const router = useRouter();
 
@@ -22,7 +37,7 @@ export default function NewProjectPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<ProjectForm>({
     title: "",
     client_id: "",
     description: "",
@@ -41,8 +56,11 @@ export default function NewProjectPage() {
         .select("id, name, company")
         .order("name");
 
-      if (error) setError(error.message);
-      else setClients((data ?? []) as ClientOption[]);
+      if (error) {
+        setError(error.message);
+      } else {
+        setClients((data ?? []) as ClientOption[]);
+      }
 
       setLoadingClients(false);
     }
@@ -50,7 +68,10 @@ export default function NewProjectPage() {
     void loadClients();
   }, []);
 
-  function updateField(field: keyof typeof form, value: string) {
+  function updateField<K extends keyof ProjectForm>(
+    field: K,
+    value: ProjectForm[K],
+  ) {
     setForm((current) => ({ ...current, [field]: value }));
   }
 
@@ -70,9 +91,17 @@ export default function NewProjectPage() {
       return;
     }
 
+    if (!/^[A-Z]{3}$/.test(form.currency)) {
+      setError("Enter a valid three-letter currency code.");
+      return;
+    }
+
     setSaving(true);
 
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
 
     if (authError || !user) {
       setError("Your session has expired. Please sign in again.");
@@ -113,21 +142,32 @@ export default function NewProjectPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <Link href="/projects" className="inline-flex items-center gap-2 text-sm text-text-secondary hover:text-primary">
-        <ArrowLeft size={16} /> Back to projects
+      <Link
+        href="/projects"
+        className="inline-flex items-center gap-2 text-sm text-text-secondary hover:text-primary"
+      >
+        <ArrowLeft size={16} />
+        Back to projects
       </Link>
 
       <div>
-        <h1 className="font-heading text-2xl font-bold text-text-main">Create project</h1>
+        <h1 className="font-heading text-2xl font-bold text-text-main">
+          Create project
+        </h1>
         <p className="mt-1 text-sm text-text-secondary">
           Add the project details and define its starting status.
         </p>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6 rounded-xl border border-border bg-white p-6">
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-6 rounded-xl border border-border bg-white p-6"
+      >
         <div className="grid gap-5 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label className="mb-2 block text-sm font-medium">Project title *</label>
+            <label className="mb-2 block text-sm font-medium">
+              Project title *
+            </label>
             <input
               required
               value={form.title}
@@ -148,10 +188,12 @@ export default function NewProjectPage() {
               <option value="">No client assigned</option>
               {clients.map((client) => (
                 <option key={client.id} value={client.id}>
-                  {client.name}{client.company ? ` — ${client.company}` : ""}
+                  {client.name}
+                  {client.company ? ` — ${client.company}` : ""}
                 </option>
               ))}
             </select>
+
             {!loadingClients && clients.length === 0 && (
               <p className="mt-1 text-xs text-text-secondary">
                 You can add a client later from the Clients section.
@@ -171,7 +213,13 @@ export default function NewProjectPage() {
 
           <div>
             <label className="mb-2 block text-sm font-medium">Status</label>
-            <select value={form.status} onChange={(e) => updateField("status", e.target.value)} className={inputClass}>
+            <select
+              value={form.status}
+              onChange={(e) =>
+                updateField("status", e.target.value as ProjectStatus)
+              }
+              className={inputClass}
+            >
               <option value="active">Active</option>
               <option value="on_hold">On hold</option>
               <option value="completed">Completed</option>
@@ -196,25 +244,41 @@ export default function NewProjectPage() {
             <input
               maxLength={3}
               value={form.currency}
-              onChange={(e) => updateField("currency", e.target.value.toUpperCase())}
+              onChange={(e) =>
+                updateField("currency", e.target.value.toUpperCase())
+              }
               className={inputClass}
               placeholder="USD"
             />
-            <p className="mt-1 text-xs text-text-secondary">Use a three-letter currency code, such as USD or PKR.</p>
+            <p className="mt-1 text-xs text-text-secondary">
+              Use a three-letter currency code, such as USD or PKR.
+            </p>
           </div>
 
           <div>
             <label className="mb-2 block text-sm font-medium">Start date</label>
-            <input type="date" value={form.start_date} onChange={(e) => updateField("start_date", e.target.value)} className={inputClass} />
+            <input
+              type="date"
+              value={form.start_date}
+              onChange={(e) => updateField("start_date", e.target.value)}
+              className={inputClass}
+            />
           </div>
 
           <div>
             <label className="mb-2 block text-sm font-medium">Deadline</label>
-            <input type="date" value={form.deadline} onChange={(e) => updateField("deadline", e.target.value)} className={inputClass} />
+            <input
+              type="date"
+              value={form.deadline}
+              onChange={(e) => updateField("deadline", e.target.value)}
+              className={inputClass}
+            />
           </div>
 
           <div className="sm:col-span-2">
-            <label className="mb-2 block text-sm font-medium">Description and scope</label>
+            <label className="mb-2 block text-sm font-medium">
+              Description and scope
+            </label>
             <textarea
               rows={5}
               value={form.description}
@@ -225,13 +289,28 @@ export default function NewProjectPage() {
           </div>
         </div>
 
-        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-danger">{error}</p>}
+        {error && (
+          <p
+            role="alert"
+            className="rounded-lg bg-red-50 p-3 text-sm text-danger"
+          >
+            {error}
+          </p>
+        )}
 
         <div className="flex justify-end gap-3 border-t border-border pt-5">
-          <Link href="/projects" className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-[#FAF9FD]">
+          <Link
+            href="/projects"
+            className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-[#FAF9FD]"
+          >
             Cancel
           </Link>
-          <button type="submit" disabled={saving} className="rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-60">
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-60"
+          >
             {saving ? "Creating..." : "Create project"}
           </button>
         </div>

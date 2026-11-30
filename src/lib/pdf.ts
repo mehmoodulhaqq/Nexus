@@ -243,7 +243,7 @@ function line(
   label: string,
   value: string,
   key: string,
-  valueStyle?: object,
+  valueStyle?: React.ComponentProps<typeof Text>["style"],
 ) {
   return React.createElement(
     View,
@@ -342,7 +342,11 @@ function InvoiceDocument({ invoice }: { invoice: InvoicePDFData }) {
       React.createElement(
         View,
         { style: [styles.detailsColumn, { alignItems: "flex-end" }] },
-        React.createElement(Text, { style: styles.sectionLabel }, "Invoice details"),
+        React.createElement(
+          Text,
+          { style: styles.sectionLabel },
+          "Invoice details",
+        ),
         React.createElement(
           Text,
           { style: styles.muted },
@@ -496,9 +500,13 @@ export async function generateInvoicePdf(
     throw new Error("Invoice items must be provided.");
   }
 
-  const pdfBuffer = await renderToBuffer(
-    React.createElement(InvoiceDocument, { invoice }),
-  );
+  const document = React.createElement(InvoiceDocument, {
+    invoice,
+  }) as unknown as React.ReactElement<
+    React.ComponentProps<typeof Document>
+  >;
+
+  const pdfBuffer = await renderToBuffer(document);
 
   return Buffer.from(pdfBuffer);
 }

@@ -129,11 +129,19 @@ export default function SettingsPage() {
             "",
         });
 
-        setBusiness({
-          ...initialBusiness,
-          ...(businessData || {}),
-          email: businessData?.email || "",
-        });
+       setBusiness({
+  business_name: businessData?.business_name ?? "",
+  email: businessData?.email ?? "",
+  phone: businessData?.phone ?? "",
+  website: businessData?.website ?? "",
+  address: businessData?.address ?? "",
+  city: businessData?.city ?? "",
+  country: businessData?.country ?? "",
+  tax_number: businessData?.tax_number ?? "",
+  default_currency: businessData?.default_currency ?? "USD",
+  invoice_prefix: businessData?.invoice_prefix ?? "INV",
+  proposal_prefix: businessData?.proposal_prefix ?? "PROP",
+});
       }
 
       setLoading(false);

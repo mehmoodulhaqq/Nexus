@@ -661,7 +661,11 @@ export default function InvoiceDetailsPage() {
                 />
               </FormField>
 
-              <Button type="submit" loading={saving} block>
+              <Button
+  type="submit"
+  loading={saving}
+  className="w-full"
+>
                 Record payment
               </Button>
             </form>
