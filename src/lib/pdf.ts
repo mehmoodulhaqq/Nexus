@@ -243,13 +243,13 @@ function line(
   label: string,
   value: string,
   key: string,
-  valueStyle?: React.ComponentProps<typeof Text>["style"],
+  valueStyle?: object,
 ) {
   return React.createElement(
     View,
     { style: styles.totalRow, key },
     React.createElement(Text, { style: styles.muted }, label),
-    React.createElement(Text, { style: valueStyle }, value),
+    React.createElement(Text, { style: valueStyle as never }, value),
   );
 }
 
