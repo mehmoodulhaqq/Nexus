@@ -139,9 +139,13 @@ export default function ProjectDetailsPage() {
     setLoading(false);
   }, [projectId]);
 
-  useEffect(() => {
+ useEffect(() => {
+  const timeoutId = window.setTimeout(() => {
     void loadProject();
-  }, [loadProject]);
+  }, 0);
+
+  return () => window.clearTimeout(timeoutId);
+}, [loadProject]);
 
   async function updateProject(
     updates: Partial<Pick<Project, "status" | "description" | "deadline">>,

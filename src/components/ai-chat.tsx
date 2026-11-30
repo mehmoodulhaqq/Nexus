@@ -149,9 +149,37 @@ export default function AIChat() {
     }
   }, []);
 
-  useEffect(() => {
-    void loadConversations();
-  }, [loadConversations]);
+ useEffect(() => {
+  let active = true;
+
+  async function fetchConversations() {
+    try {
+      const result = await getAIConversations();
+
+      if (!active) return;
+
+      if (result.success) {
+        setConversations(result.data);
+      } else {
+        setError(result.error);
+      }
+    } catch {
+      if (active) {
+        setError("Could not load conversations. Please try again.");
+      }
+    } finally {
+      if (active) {
+        setLoadingConversations(false);
+      }
+    }
+  }
+
+  void fetchConversations();
+
+  return () => {
+    active = false;
+  };
+}, []);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });

@@ -82,7 +82,7 @@ export default function SettingsPage() {
       const {
         data: { user },
         error: authError,
-      } = await db.auth.getUser();
+      } = await supabase.auth.getUser();
 
       if (!active) return;
 
@@ -98,13 +98,13 @@ export default function SettingsPage() {
         { data: profileData, error: profileError },
         { data: businessData, error: businessError },
       ] = await Promise.all([
-        db
+        supabase
           .from("profiles")
           .select("full_name")
           .eq("id", user.id)
           .maybeSingle(),
 
-        db
+        supabase
           .from("business_settings")
           .select(
             "business_name, email, phone, website, address, city, country, tax_number, default_currency, invoice_prefix, proposal_prefix",
@@ -171,7 +171,7 @@ export default function SettingsPage() {
     const {
       data: { user },
       error: authError,
-    } = await db.auth.getUser();
+    } = await supabase.auth.getUser();
 
     if (authError || !user) {
       setError("Your session has expired. Please sign in again.");
@@ -181,7 +181,7 @@ export default function SettingsPage() {
 
     const [{ error: profileError }, { error: authUpdateError }] =
       await Promise.all([
-        db
+        supabase
           .from("profiles")
           .upsert(
             {
@@ -191,7 +191,7 @@ export default function SettingsPage() {
             { onConflict: "id" },
           ),
 
-        db.auth.updateUser({
+        supabase.auth.updateUser({
           data: {
             full_name: profile.full_name.trim(),
           },
@@ -241,7 +241,7 @@ export default function SettingsPage() {
     const {
       data: { user },
       error: authError,
-    } = await db.auth.getUser();
+    } = await supabase.auth.getUser();
 
     if (authError || !user) {
       setError("Your session has expired. Please sign in again.");
@@ -249,7 +249,7 @@ export default function SettingsPage() {
       return;
     }
 
-    const { error: saveError } = await db
+    const { error: saveError } = await supabase
       .from("business_settings")
       .upsert(
         {
@@ -283,7 +283,7 @@ export default function SettingsPage() {
   async function handleSignOut() {
     setSigningOut(true);
 
-    const { error: signOutError } = await db.auth.signOut();
+    const { error: signOutError } = await supabase.auth.signOut();
 
     if (signOutError) {
       setError(signOutError.message);
