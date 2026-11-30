@@ -16,19 +16,25 @@ export default function SignUpPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const [canResend, setCanResend] = useState(false);
+  const [resending, setResending] = useState(false);
+
+  const emailRedirectTo = () =>
+    `${window.location.origin}/auth/callback?next=/setup`;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     setMessage("");
+    setCanResend(false);
     setLoading(true);
 
     const { data, error } = await supabase.auth.signUp({
-      email,
+      email: email.trim(),
       password,
       options: {
-        data: { full_name: name },
-        emailRedirectTo: `${window.location.origin}/setup`,
+        data: { full_name: name.trim() },
+        emailRedirectTo: emailRedirectTo(),
       },
     });
 
@@ -45,7 +51,33 @@ export default function SignUpPage() {
       return;
     }
 
-    setMessage("Account created. Check your email to confirm your address, then sign in.");
+    setCanResend(true);
+    setMessage(
+      "Your account has been created. Please check your inbox and confirm your email address before signing in."
+    );
+  }
+
+  async function handleResend() {
+    setError("");
+    setMessage("");
+    setResending(true);
+
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: email.trim(),
+      options: {
+        emailRedirectTo: emailRedirectTo(),
+      },
+    });
+
+    setResending(false);
+
+    if (error) {
+      setError(error.message);
+      return;
+    }
+
+    setMessage("A new verification email has been requested. Please check your inbox.");
   }
 
   return (
@@ -55,7 +87,11 @@ export default function SignUpPage() {
           <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-xl bg-primary text-xl font-bold text-white">
             N
           </div>
-          <h1 className="font-heading text-2xl font-bold">Create your account</h1>
+
+          <h1 className="font-heading text-2xl font-bold">
+            Create your account
+          </h1>
+
           <p className="mt-2 text-sm text-text-secondary">
             Set up your private business workspace with Nexus.
           </p>
@@ -122,14 +158,27 @@ export default function SignUpPage() {
             </p>
           )}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-white transition hover:bg-primary-hover disabled:opacity-60"
-          >
-            {loading ? "Creating account..." : "Create account"}
-          </button>
+          {!canResend && (
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-white transition hover:bg-primary-hover disabled:opacity-60"
+            >
+              {loading ? "Creating account..." : "Create account"}
+            </button>
+          )}
         </form>
+
+        {canResend && (
+          <button
+            type="button"
+            onClick={handleResend}
+            disabled={resending}
+            className="mt-4 w-full rounded-lg border border-primary px-4 py-3 text-sm font-semibold text-primary hover:bg-primary-soft disabled:opacity-60"
+          >
+            {resending ? "Sending..." : "Resend verification email"}
+          </button>
+        )}
 
         <p className="mt-6 text-center text-sm text-text-secondary">
           Already have an account?{" "}

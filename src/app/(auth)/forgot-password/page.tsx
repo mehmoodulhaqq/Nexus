@@ -19,9 +19,12 @@ export default function ForgotPasswordPage() {
     setMessage("");
     setLoading(true);
 
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/reset-password`,
-    });
+    const { error } = await supabase.auth.resetPasswordForEmail(
+      email.trim(),
+      {
+        redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
+      }
+    );
 
     setLoading(false);
 
@@ -30,13 +33,18 @@ export default function ForgotPasswordPage() {
       return;
     }
 
-    setMessage("If an account exists for this email, a password reset link will be sent.");
+    setMessage(
+      "If an account exists for this email, a password reset link will be sent."
+    );
   }
 
   return (
     <main className="flex min-h-screen items-center justify-center px-5 py-12">
       <div className="w-full max-w-md rounded-2xl border border-border bg-white p-8 shadow-sm">
-        <h1 className="font-heading text-2xl font-bold">Reset your password</h1>
+        <h1 className="font-heading text-2xl font-bold">
+          Reset your password
+        </h1>
+
         <p className="mt-2 mb-8 text-sm text-text-secondary">
           Enter your account email and we'll send you a reset link.
         </p>
@@ -58,8 +66,17 @@ export default function ForgotPasswordPage() {
             />
           </div>
 
-          {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-          {message && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-success">{message}</p>}
+          {error && (
+            <p role="alert" className="text-sm text-danger">
+              {error}
+            </p>
+          )}
+
+          {message && (
+            <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-success">
+              {message}
+            </p>
+          )}
 
           <button
             type="submit"
@@ -70,7 +87,10 @@ export default function ForgotPasswordPage() {
           </button>
         </form>
 
-        <Link href="/sign-in" className="mt-6 block text-center text-sm font-medium text-primary hover:underline">
+        <Link
+          href="/sign-in"
+          className="mt-6 block text-center text-sm font-medium text-primary hover:underline"
+        >
           Back to sign in
         </Link>
       </div>
