@@ -1,0 +1,568 @@
+
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { Save, UserRound, Building2, LogOut } from "lucide-react";
+
+import { createClient } from "@/lib/supabase/browser";
+import { Button, FormField, Input, Select, Textarea } from "@/components/shared-ui";
+
+const supabase = createClient();
+const db = supabase as any;
+
+type ProfileForm = {
+  full_name: string;
+};
+
+type BusinessForm = {
+  business_name: string;
+  email: string;
+  phone: string;
+  website: string;
+  address: string;
+  city: string;
+  country: string;
+  tax_number: string;
+  default_currency: string;
+  invoice_prefix: string;
+  proposal_prefix: string;
+};
+
+const initialBusiness: BusinessForm = {
+  business_name: "",
+  email: "",
+  phone: "",
+  website: "",
+  address: "",
+  city: "",
+  country: "",
+  tax_number: "",
+  default_currency: "USD",
+  invoice_prefix: "INV",
+  proposal_prefix: "PROP",
+};
+
+const currencyOptions = [
+  { value: "USD", label: "USD — US Dollar" },
+  { value: "EUR", label: "EUR — Euro" },
+  { value: "GBP", label: "GBP — British Pound" },
+  { value: "PKR", label: "PKR — Pakistani Rupee" },
+  { value: "AED", label: "AED — UAE Dirham" },
+  { value: "CAD", label: "CAD — Canadian Dollar" },
+  { value: "AUD", label: "AUD — Australian Dollar" },
+  { value: "SAR", label: "SAR — Saudi Riyal" },
+  { value: "INR", label: "INR — Indian Rupee" },
+];
+
+export default function SettingsPage() {
+  const router = useRouter();
+
+  const [profile, setProfile] = useState<ProfileForm>({
+    full_name: "",
+  });
+  const [business, setBusiness] = useState<BusinessForm>(initialBusiness);
+
+  const [email, setEmail] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [savingBusiness, setSavingBusiness] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+
+  const [profileMessage, setProfileMessage] = useState("");
+  const [businessMessage, setBusinessMessage] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadSettings() {
+      setLoading(true);
+      setError("");
+
+      const {
+        data: { user },
+        error: authError,
+      } = await db.auth.getUser();
+
+      if (!active) return;
+
+      if (authError || !user) {
+        setError("Please sign in again to access your settings.");
+        setLoading(false);
+        return;
+      }
+
+      setEmail(user.email || "");
+
+      const [
+        { data: profileData, error: profileError },
+        { data: businessData, error: businessError },
+      ] = await Promise.all([
+        db
+          .from("profiles")
+          .select("full_name")
+          .eq("id", user.id)
+          .maybeSingle(),
+
+        db
+          .from("business_settings")
+          .select(
+            "business_name, email, phone, website, address, city, country, tax_number, default_currency, invoice_prefix, proposal_prefix",
+          )
+          .eq("user_id", user.id)
+          .maybeSingle(),
+      ]);
+
+      if (!active) return;
+
+      if (profileError || businessError) {
+        setError(
+          profileError?.message ||
+            businessError?.message ||
+            "Could not load settings.",
+        );
+      } else {
+        setProfile({
+          full_name:
+            profileData?.full_name ||
+            user.user_metadata?.full_name ||
+            "",
+        });
+
+        setBusiness({
+          ...initialBusiness,
+          ...(businessData || {}),
+          email: businessData?.email || "",
+        });
+      }
+
+      setLoading(false);
+    }
+
+    void loadSettings();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function updateBusiness<K extends keyof BusinessForm>(
+    key: K,
+    value: BusinessForm[K],
+  ) {
+    setBusiness((current) => ({
+      ...current,
+      [key]: value,
+    }));
+  }
+
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setProfileMessage("");
+    setError("");
+
+    if (profile.full_name.trim().length < 2) {
+      setError("Your name must contain at least 2 characters.");
+      return;
+    }
+
+    setSavingProfile(true);
+
+    const {
+      data: { user },
+      error: authError,
+    } = await db.auth.getUser();
+
+    if (authError || !user) {
+      setError("Your session has expired. Please sign in again.");
+      setSavingProfile(false);
+      return;
+    }
+
+    const [{ error: profileError }, { error: authUpdateError }] =
+      await Promise.all([
+        db
+          .from("profiles")
+          .upsert(
+            {
+              id: user.id,
+              full_name: profile.full_name.trim(),
+            },
+            { onConflict: "id" },
+          ),
+
+        db.auth.updateUser({
+          data: {
+            full_name: profile.full_name.trim(),
+          },
+        }),
+      ]);
+
+    setSavingProfile(false);
+
+    if (profileError || authUpdateError) {
+      setError(
+        profileError?.message ||
+          authUpdateError?.message ||
+          "Could not save your profile.",
+      );
+      return;
+    }
+
+    setProfileMessage("Profile updated successfully.");
+    router.refresh();
+  }
+
+  async function saveBusiness(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusinessMessage("");
+    setError("");
+
+    if (!/^[A-Z]{3}$/.test(business.default_currency)) {
+      setError("Select a valid three-letter currency code.");
+      return;
+    }
+
+    if (
+      business.website.trim() &&
+      !/^https?:\/\/.+/i.test(business.website.trim())
+    ) {
+      setError("Website must begin with http:// or https://.");
+      return;
+    }
+
+    if (!business.invoice_prefix.trim() || !business.proposal_prefix.trim()) {
+      setError("Invoice and proposal prefixes are required.");
+      return;
+    }
+
+    setSavingBusiness(true);
+
+    const {
+      data: { user },
+      error: authError,
+    } = await db.auth.getUser();
+
+    if (authError || !user) {
+      setError("Your session has expired. Please sign in again.");
+      setSavingBusiness(false);
+      return;
+    }
+
+    const { error: saveError } = await db
+      .from("business_settings")
+      .upsert(
+        {
+          user_id: user.id,
+          business_name: business.business_name.trim(),
+          email: business.email.trim() || null,
+          phone: business.phone.trim() || null,
+          website: business.website.trim() || null,
+          address: business.address.trim() || null,
+          city: business.city.trim() || null,
+          country: business.country.trim() || null,
+          tax_number: business.tax_number.trim() || null,
+          default_currency: business.default_currency,
+          invoice_prefix: business.invoice_prefix.trim().toUpperCase(),
+          proposal_prefix: business.proposal_prefix.trim().toUpperCase(),
+        },
+        { onConflict: "user_id" },
+      );
+
+    setSavingBusiness(false);
+
+    if (saveError) {
+      setError(saveError.message);
+      return;
+    }
+
+    setBusinessMessage("Business settings saved successfully.");
+    router.refresh();
+  }
+
+  async function handleSignOut() {
+    setSigningOut(true);
+
+    const { error: signOutError } = await db.auth.signOut();
+
+    if (signOutError) {
+      setError(signOutError.message);
+      setSigningOut(false);
+      return;
+    }
+
+    router.replace("/sign-in");
+    router.refresh();
+  }
+
+  if (loading) {
+    return (
+      <div className="page-container">
+        <p className="text-sm text-text-secondary">Loading settings...</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page-container mx-auto max-w-4xl space-y-7">
+      <div>
+        <h1 className="font-heading text-2xl font-bold text-text-main">
+          Settings
+        </h1>
+        <p className="mt-1 text-sm text-text-secondary">
+          Manage your personal profile and business information.
+        </p>
+      </div>
+
+      {error && (
+        <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-danger">
+          {error}
+        </p>
+      )}
+
+      <section className="rounded-xl border border-border bg-white">
+        <div className="flex items-center gap-3 border-b border-border p-5">
+          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary-soft text-primary">
+            <UserRound size={19} />
+          </span>
+          <div>
+            <h2 className="font-semibold text-text-main">Personal profile</h2>
+            <p className="text-xs text-text-secondary">
+              Your account information
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={saveProfile} className="space-y-5 p-5">
+          <FormField label="Full name" htmlFor="full_name" required>
+            <Input
+              id="full_name"
+              required
+              maxLength={100}
+              value={profile.full_name}
+              onChange={(event) =>
+                setProfile({ full_name: event.target.value })
+              }
+              placeholder="Your full name"
+            />
+          </FormField>
+
+          <FormField label="Account email" htmlFor="account_email">
+            <Input
+              id="account_email"
+              value={email}
+              disabled
+              type="email"
+            />
+          </FormField>
+
+          {profileMessage && (
+            <p role="status" className="text-sm text-success">
+              {profileMessage}
+            </p>
+          )}
+
+          <div className="flex justify-end">
+            <Button
+              type="submit"
+              loading={savingProfile}
+              leftIcon={<Save size={16} />}
+            >
+              Save profile
+            </Button>
+          </div>
+        </form>
+      </section>
+
+      <section className="rounded-xl border border-border bg-white">
+        <div className="flex items-center gap-3 border-b border-border p-5">
+          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary-soft text-primary">
+            <Building2 size={19} />
+          </span>
+          <div>
+            <h2 className="font-semibold text-text-main">Business information</h2>
+            <p className="text-xs text-text-secondary">
+              Used on your proposals and invoices
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={saveBusiness} className="space-y-6 p-5">
+          <div className="grid gap-5 sm:grid-cols-2">
+            <FormField label="Business name" htmlFor="business_name">
+              <Input
+                id="business_name"
+                value={business.business_name}
+                onChange={(event) =>
+                  updateBusiness("business_name", event.target.value)
+                }
+                placeholder="Your studio or business name"
+              />
+            </FormField>
+
+            <FormField label="Business email" htmlFor="business_email">
+              <Input
+                id="business_email"
+                type="email"
+                value={business.email}
+                onChange={(event) =>
+                  updateBusiness("email", event.target.value)
+                }
+                placeholder="hello@example.com"
+              />
+            </FormField>
+
+            <FormField label="Phone" htmlFor="business_phone">
+              <Input
+                id="business_phone"
+                value={business.phone}
+                onChange={(event) =>
+                  updateBusiness("phone", event.target.value)
+                }
+                placeholder="+1 234 567 890"
+              />
+            </FormField>
+
+            <FormField label="Website" htmlFor="business_website">
+              <Input
+                id="business_website"
+                type="url"
+                value={business.website}
+                onChange={(event) =>
+                  updateBusiness("website", event.target.value)
+                }
+                placeholder="https://example.com"
+              />
+            </FormField>
+
+            <div className="sm:col-span-2">
+              <FormField label="Address" htmlFor="business_address">
+                <Textarea
+                  id="business_address"
+                  rows={2}
+                  value={business.address}
+                  onChange={(event) =>
+                    updateBusiness("address", event.target.value)
+                  }
+                  placeholder="Street address"
+                />
+              </FormField>
+            </div>
+
+            <FormField label="City" htmlFor="business_city">
+              <Input
+                id="business_city"
+                value={business.city}
+                onChange={(event) =>
+                  updateBusiness("city", event.target.value)
+                }
+              />
+            </FormField>
+
+            <FormField label="Country" htmlFor="business_country">
+              <Input
+                id="business_country"
+                value={business.country}
+                onChange={(event) =>
+                  updateBusiness("country", event.target.value)
+                }
+              />
+            </FormField>
+
+            <FormField label="Tax number" htmlFor="tax_number">
+              <Input
+                id="tax_number"
+                value={business.tax_number}
+                onChange={(event) =>
+                  updateBusiness("tax_number", event.target.value)
+                }
+              />
+            </FormField>
+
+            <FormField label="Default currency" htmlFor="currency">
+              <Select
+                id="currency"
+                value={business.default_currency}
+                onChange={(event) =>
+                  updateBusiness("default_currency", event.target.value)
+                }
+                options={currencyOptions}
+              />
+            </FormField>
+          </div>
+
+          <div className="border-t border-border pt-5">
+            <h3 className="font-semibold text-text-main">
+              Document numbering
+            </h3>
+            <p className="mt-1 text-xs text-text-secondary">
+              These prefixes are used when generating new document numbers.
+            </p>
+
+            <div className="mt-4 grid gap-5 sm:grid-cols-2">
+              <FormField label="Invoice prefix" htmlFor="invoice_prefix" required>
+                <Input
+                  id="invoice_prefix"
+                  required
+                  maxLength={12}
+                  value={business.invoice_prefix}
+                  onChange={(event) =>
+                    updateBusiness("invoice_prefix", event.target.value)
+                  }
+                />
+              </FormField>
+
+              <FormField label="Proposal prefix" htmlFor="proposal_prefix" required>
+                <Input
+                  id="proposal_prefix"
+                  required
+                  maxLength={12}
+                  value={business.proposal_prefix}
+                  onChange={(event) =>
+                    updateBusiness("proposal_prefix", event.target.value)
+                  }
+                />
+              </FormField>
+            </div>
+          </div>
+
+          {businessMessage && (
+            <p role="status" className="text-sm text-success">
+              {businessMessage}
+            </p>
+          )}
+
+          <div className="flex justify-end border-t border-border pt-5">
+            <Button
+              type="submit"
+              loading={savingBusiness}
+              leftIcon={<Save size={16} />}
+            >
+              Save business settings
+            </Button>
+          </div>
+        </form>
+      </section>
+
+      <section className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-white p-5 sm:flex-row sm:items-center">
+        <div>
+          <h2 className="font-semibold text-text-main">Sign out</h2>
+          <p className="mt-1 text-sm text-text-secondary">
+            Sign out of your Nexus account on this device.
+          </p>
+        </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          loading={signingOut}
+          onClick={handleSignOut}
+          leftIcon={<LogOut size={16} />}
+        >
+          Sign out
+        </Button>
+      </section>
+    </div>
+  );
+}

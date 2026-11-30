@@ -1,0 +1,570 @@
+
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowRight,
+  BriefcaseBusiness,
+  Users,
+  ReceiptText,
+  FileText,
+  CircleAlert,
+  Plus,
+  Wallet,
+} from "lucide-react";
+
+import { createClient } from "@/lib/supabase/browser";
+import { formatCurrency, formatDate } from "@/lib/utils";
+import { StatusBadge } from "@/components/shared-ui";
+
+const supabase = createClient();
+const db = supabase as any;
+
+type Project = {
+  id: string;
+  title: string;
+  status: string;
+  progress: number;
+  deadline: string | null;
+  currency: string;
+  budget: number;
+};
+
+type Invoice = {
+  id: string;
+  invoice_number: string;
+  status: string;
+  total: number;
+  amount_paid: number;
+  currency: string;
+  due_date: string;
+  client_snapshot: Record<string, any> | null;
+};
+
+type Proposal = {
+  id: string;
+  proposal_number: string;
+  title: string;
+  status: string;
+  pricing: number | null;
+  currency: string;
+  created_at: string;
+};
+
+type Client = {
+  id: string;
+  name: string;
+  company: string | null;
+};
+
+function getClientName(invoice: Invoice) {
+  return (
+    invoice.client_snapshot?.name ||
+    invoice.client_snapshot?.company ||
+    "Client"
+  );
+}
+
+export default function DashboardPage() {
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [clients, setClients] = useState<Client[]>([]);
+  const [businessName, setBusinessName] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadDashboard() {
+      setLoading(true);
+      setError("");
+
+      const {
+        data: { user },
+        error: authError,
+      } = await db.auth.getUser();
+
+      if (!active) return;
+
+      if (authError || !user) {
+        setError("Your session could not be verified.");
+        setLoading(false);
+        return;
+      }
+
+      const [
+        projectResult,
+        invoiceResult,
+        proposalResult,
+        clientResult,
+        settingsResult,
+      ] = await Promise.all([
+        db
+          .from("projects")
+          .select("id, title, status, progress, deadline, currency, budget")
+          .order("updated_at", { ascending: false })
+          .limit(6),
+
+        db
+          .from("invoices")
+          .select(
+            "id, invoice_number, status, total, amount_paid, currency, due_date, client_snapshot",
+          )
+          .order("created_at", { ascending: false }),
+
+        db
+          .from("proposals")
+          .select(
+            "id, proposal_number, title, status, pricing, currency, created_at",
+          )
+          .order("created_at", { ascending: false })
+          .limit(5),
+
+        db
+          .from("clients")
+          .select("id, name, company")
+          .order("created_at", { ascending: false }),
+
+        db
+          .from("business_settings")
+          .select("business_name")
+          .eq("user_id", user.id)
+          .maybeSingle(),
+      ]);
+
+      if (!active) return;
+
+      const failedResult = [
+        projectResult,
+        invoiceResult,
+        proposalResult,
+        clientResult,
+        settingsResult,
+      ].find((result) => result.error);
+
+      if (failedResult) {
+        setError(failedResult.error.message);
+      } else {
+        setProjects(projectResult.data ?? []);
+        setInvoices(invoiceResult.data ?? []);
+        setProposals(proposalResult.data ?? []);
+        setClients(clientResult.data ?? []);
+        setBusinessName(settingsResult.data?.business_name || "");
+      }
+
+      setLoading(false);
+    }
+
+    void loadDashboard();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const summary = useMemo(() => {
+    const outstanding = invoices.reduce(
+      (sum, invoice) =>
+        sum + Math.max(0, Number(invoice.total) - Number(invoice.amount_paid)),
+      0,
+    );
+
+    const received = invoices.reduce(
+      (sum, invoice) => sum + Number(invoice.amount_paid),
+      0,
+    );
+
+    const activeProjects = projects.filter(
+      (project) => project.status === "active",
+    ).length;
+
+    const awaitingProposals = proposals.filter(
+      (proposal) => proposal.status === "sent",
+    ).length;
+
+    const overdueInvoices = invoices.filter((invoice) => {
+      const balance =
+        Number(invoice.total) - Number(invoice.amount_paid);
+
+      return (
+        balance > 0 &&
+        invoice.due_date &&
+        new Date(`${invoice.due_date}T00:00:00`) < new Date(
+          new Date().toDateString(),
+        )
+      );
+    });
+
+    return {
+      outstanding,
+      received,
+      activeProjects,
+      awaitingProposals,
+      overdueInvoices,
+    };
+  }, [invoices, projects, proposals]);
+
+  const currency = invoices[0]?.currency || "USD";
+
+  if (loading) {
+    return (
+      <div className="page-container">
+        <p className="text-sm text-text-secondary">Loading your dashboard...</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page-container space-y-7">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div>
+          <h1 className="font-heading text-2xl font-bold text-text-main">
+            Good to see you{businessName ? ` at ${businessName}` : ""}
+          </h1>
+          <p className="mt-1 text-sm text-text-secondary">
+            Here's an overview of your freelance business.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/projects/new"
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover"
+          >
+            <Plus size={16} />
+            New project
+          </Link>
+
+          <Link
+            href="/invoices/new"
+            className="inline-flex items-center gap-2 rounded-lg border border-border bg-white px-4 py-2.5 text-sm font-medium text-text-main hover:bg-surface-subtle"
+          >
+            <ReceiptText size={16} />
+            New invoice
+          </Link>
+        </div>
+      </div>
+
+      {error && (
+        <p role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-danger">
+          {error}
+        </p>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Metric
+          title="Outstanding"
+          value={formatCurrency(summary.outstanding, currency)}
+          description="Remaining invoice balances"
+          icon={<Wallet size={19} />}
+        />
+        <Metric
+          title="Payments received"
+          value={formatCurrency(summary.received, currency)}
+          description="Recorded payments"
+          icon={<ReceiptText size={19} />}
+        />
+        <Metric
+          title="Active projects"
+          value={String(summary.activeProjects)}
+          description="Currently in progress"
+          icon={<BriefcaseBusiness size={19} />}
+        />
+        <Metric
+          title="Clients"
+          value={String(clients.length)}
+          description="Your client records"
+          icon={<Users size={19} />}
+        />
+      </div>
+
+      {summary.overdueInvoices.length > 0 && (
+        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
+          <CircleAlert className="mt-0.5 shrink-0 text-danger" size={19} />
+          <div>
+            <p className="font-semibold text-danger">
+              {summary.overdueInvoices.length} overdue invoice
+              {summary.overdueInvoices.length === 1 ? "" : "s"}
+            </p>
+            <p className="mt-1 text-sm text-red-700">
+              Review outstanding payments and follow up with your clients.
+            </p>
+            <Link
+              href="/invoices"
+              className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-danger hover:underline"
+            >
+              View invoices <ArrowRight size={14} />
+            </Link>
+          </div>
+        </div>
+      )}
+
+      <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
+        <section className="rounded-xl border border-border bg-white">
+          <div className="flex items-center justify-between border-b border-border p-5">
+            <div>
+              <h2 className="font-semibold text-text-main">Recent projects</h2>
+              <p className="mt-1 text-xs text-text-secondary">
+                Your latest project activity
+              </p>
+            </div>
+            <Link
+              href="/projects"
+              className="text-xs font-semibold text-primary hover:underline"
+            >
+              View all
+            </Link>
+          </div>
+
+          {projects.length === 0 ? (
+            <EmptyMessage
+              title="No projects yet"
+              text="Create a project to start tracking your work."
+              href="/projects/new"
+              action="Create project"
+            />
+          ) : (
+            <div className="divide-y divide-border">
+              {projects.map((project) => (
+                <Link
+                  key={project.id}
+                  href={`/projects/${project.id}`}
+                  className="block p-5 transition hover:bg-surface-subtle"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-text-main">
+                        {project.title}
+                      </p>
+                      <p className="mt-1 text-xs text-text-secondary">
+                        {project.deadline
+                          ? `Deadline: ${formatDate(project.deadline)}`
+                          : "No deadline set"}
+                      </p>
+                    </div>
+                    <StatusBadge status={project.status} />
+                  </div>
+
+                  <div className="mt-4 flex items-center gap-3">
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-subtle">
+                      <div
+                        className="h-full rounded-full bg-primary"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, project.progress || 0))}%`,
+                        }}
+                      />
+                    </div>
+                    <span className="text-xs font-medium text-text-secondary">
+                      {project.progress || 0}%
+                    </span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="rounded-xl border border-border bg-white">
+          <div className="flex items-center justify-between border-b border-border p-5">
+            <div>
+              <h2 className="font-semibold text-text-main">Recent invoices</h2>
+              <p className="mt-1 text-xs text-text-secondary">
+                Latest billing activity
+              </p>
+            </div>
+            <Link
+              href="/invoices"
+              className="text-xs font-semibold text-primary hover:underline"
+            >
+              View all
+            </Link>
+          </div>
+
+          {invoices.length === 0 ? (
+            <EmptyMessage
+              title="No invoices yet"
+              text="Create your first invoice."
+              href="/invoices/new"
+              action="Create invoice"
+            />
+          ) : (
+            <div className="divide-y divide-border">
+              {invoices.slice(0, 5).map((invoice) => (
+                <Link
+                  key={invoice.id}
+                  href={`/invoices/${invoice.id}`}
+                  className="flex items-center justify-between gap-3 p-4 hover:bg-surface-subtle"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-text-main">
+                      {invoice.invoice_number}
+                    </p>
+                    <p className="mt-1 truncate text-xs text-text-secondary">
+                      {getClientName(invoice)}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="text-sm font-semibold text-text-main">
+                      {formatCurrency(Number(invoice.total), invoice.currency)}
+                    </p>
+                    <div className="mt-1">
+                      <StatusBadge status={invoice.status} />
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      <section className="rounded-xl border border-border bg-white">
+        <div className="flex items-center justify-between border-b border-border p-5">
+          <div>
+            <h2 className="font-semibold text-text-main">Recent proposals</h2>
+            <p className="mt-1 text-xs text-text-secondary">
+              Keep track of potential work
+            </p>
+          </div>
+          <Link
+            href="/proposals"
+            className="text-xs font-semibold text-primary hover:underline"
+          >
+            View all
+          </Link>
+        </div>
+
+        {proposals.length === 0 ? (
+          <EmptyMessage
+            title="No proposals yet"
+            text="Prepare a proposal for a potential client."
+            href="/proposals/new"
+            action="Create proposal"
+          />
+        ) : (
+          <div className="grid gap-3 p-5 sm:grid-cols-2 lg:grid-cols-3">
+            {proposals.map((proposal) => (
+              <Link
+                key={proposal.id}
+                href={`/proposals/${proposal.id}`}
+                className="rounded-lg border border-border p-4 hover:border-primary"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <FileText size={17} className="shrink-0 text-primary" />
+                  <StatusBadge status={proposal.status} />
+                </div>
+                <p className="mt-3 truncate text-sm font-semibold text-text-main">
+                  {proposal.title}
+                </p>
+                <p className="mt-1 text-xs text-text-secondary">
+                  {proposal.proposal_number}
+                </p>
+                <p className="mt-3 text-sm font-medium text-text-main">
+                  {proposal.pricing === null
+                    ? "Price not set"
+                    : formatCurrency(Number(proposal.pricing), proposal.currency)}
+                </p>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <QuickLink
+          href="/clients/new"
+          icon={<Users size={19} />}
+          title="Add a client"
+          text="Save a new client and their details."
+        />
+        <QuickLink
+          href="/proposals/new"
+          icon={<FileText size={19} />}
+          title="Prepare a proposal"
+          text="Create a professional offer for a client."
+        />
+      </div>
+    </div>
+  );
+}
+
+function Metric({
+  title,
+  value,
+  description,
+  icon,
+}: {
+  title: string;
+  value: string;
+  description: string;
+  icon: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-xl border border-border bg-white p-5">
+      <div className="flex items-center justify-between">
+        <p className="text-sm text-text-secondary">{title}</p>
+        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-soft text-primary">
+          {icon}
+        </span>
+      </div>
+      <p className="mt-3 text-2xl font-bold text-text-main">{value}</p>
+      <p className="mt-1 text-xs text-text-secondary">{description}</p>
+    </div>
+  );
+}
+
+function EmptyMessage({
+  title,
+  text,
+  href,
+  action,
+}: {
+  title: string;
+  text: string;
+  href: string;
+  action: string;
+}) {
+  return (
+    <div className="p-8 text-center">
+      <p className="font-medium text-text-main">{title}</p>
+      <p className="mt-1 text-sm text-text-secondary">{text}</p>
+      <Link
+        href={href}
+        className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"
+      >
+        {action} <ArrowRight size={14} />
+      </Link>
+    </div>
+  );
+}
+
+function QuickLink({
+  href,
+  icon,
+  title,
+  text,
+}: {
+  href: string;
+  icon: React.ReactNode;
+  title: string;
+  text: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className="flex items-center gap-4 rounded-xl border border-border bg-white p-5 hover:border-primary"
+    >
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold text-text-main">{title}</span>
+        <span className="mt-1 block text-xs text-text-secondary">{text}</span>
+      </span>
+      <ArrowRight size={17} className="shrink-0 text-text-secondary" />
+    </Link>
+  );
+}
