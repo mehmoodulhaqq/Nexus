@@ -1,0 +1,241 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/browser";
+import { ArrowLeft } from "lucide-react";
+
+const supabase = createClient();
+
+type ClientOption = {
+  id: string;
+  name: string;
+  company: string | null;
+};
+
+export default function NewProjectPage() {
+  const router = useRouter();
+
+  const [clients, setClients] = useState<ClientOption[]>([]);
+  const [loadingClients, setLoadingClients] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const [form, setForm] = useState({
+    title: "",
+    client_id: "",
+    description: "",
+    category: "",
+    status: "active",
+    budget: "0",
+    currency: "USD",
+    start_date: "",
+    deadline: "",
+  });
+
+  useEffect(() => {
+    async function loadClients() {
+      const { data, error } = await supabase
+        .from("clients")
+        .select("id, name, company")
+        .order("name");
+
+      if (error) setError(error.message);
+      else setClients((data ?? []) as ClientOption[]);
+
+      setLoadingClients(false);
+    }
+
+    void loadClients();
+  }, []);
+
+  function updateField(field: keyof typeof form, value: string) {
+    setForm((current) => ({ ...current, [field]: value }));
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+
+    const budget = Number(form.budget);
+
+    if (!Number.isFinite(budget) || budget < 0) {
+      setError("Enter a valid non-negative budget.");
+      return;
+    }
+
+    if (form.start_date && form.deadline && form.deadline < form.start_date) {
+      setError("The deadline cannot be earlier than the start date.");
+      return;
+    }
+
+    setSaving(true);
+
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      setError("Your session has expired. Please sign in again.");
+      setSaving(false);
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from("projects")
+      .insert({
+        user_id: user.id,
+        title: form.title.trim(),
+        client_id: form.client_id || null,
+        description: form.description.trim() || null,
+        category: form.category.trim() || null,
+        status: form.status,
+        budget,
+        currency: form.currency,
+        start_date: form.start_date || null,
+        deadline: form.deadline || null,
+      })
+      .select("id")
+      .single();
+
+    setSaving(false);
+
+    if (error) {
+      setError(error.message);
+      return;
+    }
+
+    router.push(`/projects/${data.id}`);
+    router.refresh();
+  }
+
+  const inputClass =
+    "w-full rounded-lg border border-border bg-white px-3 py-2.5 text-sm outline-none focus:border-primary";
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <Link href="/projects" className="inline-flex items-center gap-2 text-sm text-text-secondary hover:text-primary">
+        <ArrowLeft size={16} /> Back to projects
+      </Link>
+
+      <div>
+        <h1 className="font-heading text-2xl font-bold text-text-main">Create project</h1>
+        <p className="mt-1 text-sm text-text-secondary">
+          Add the project details and define its starting status.
+        </p>
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-6 rounded-xl border border-border bg-white p-6">
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label className="mb-2 block text-sm font-medium">Project title *</label>
+            <input
+              required
+              value={form.title}
+              onChange={(e) => updateField("title", e.target.value)}
+              className={inputClass}
+              placeholder="e.g. Website redesign"
+            />
+          </div>
+
+          <div>
+            <label className="mb-2 block text-sm font-medium">Client</label>
+            <select
+              value={form.client_id}
+              onChange={(e) => updateField("client_id", e.target.value)}
+              className={inputClass}
+              disabled={loadingClients}
+            >
+              <option value="">No client assigned</option>
+              {clients.map((client) => (
+                <option key={client.id} value={client.id}>
+                  {client.name}{client.company ? ` — ${client.company}` : ""}
+                </option>
+              ))}
+            </select>
+            {!loadingClients && clients.length === 0 && (
+              <p className="mt-1 text-xs text-text-secondary">
+                You can add a client later from the Clients section.
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label className="mb-2 block text-sm font-medium">Category</label>
+            <input
+              value={form.category}
+              onChange={(e) => updateField("category", e.target.value)}
+              className={inputClass}
+              placeholder="Web development, design..."
+            />
+          </div>
+
+          <div>
+            <label className="mb-2 block text-sm font-medium">Status</label>
+            <select value={form.status} onChange={(e) => updateField("status", e.target.value)} className={inputClass}>
+              <option value="active">Active</option>
+              <option value="on_hold">On hold</option>
+              <option value="completed">Completed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-2 block text-sm font-medium">Budget</label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={form.budget}
+              onChange={(e) => updateField("budget", e.target.value)}
+              className={inputClass}
+            />
+          </div>
+
+          <div>
+            <label className="mb-2 block text-sm font-medium">Currency</label>
+            <input
+              maxLength={3}
+              value={form.currency}
+              onChange={(e) => updateField("currency", e.target.value.toUpperCase())}
+              className={inputClass}
+              placeholder="USD"
+            />
+            <p className="mt-1 text-xs text-text-secondary">Use a three-letter currency code, such as USD or PKR.</p>
+          </div>
+
+          <div>
+            <label className="mb-2 block text-sm font-medium">Start date</label>
+            <input type="date" value={form.start_date} onChange={(e) => updateField("start_date", e.target.value)} className={inputClass} />
+          </div>
+
+          <div>
+            <label className="mb-2 block text-sm font-medium">Deadline</label>
+            <input type="date" value={form.deadline} onChange={(e) => updateField("deadline", e.target.value)} className={inputClass} />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="mb-2 block text-sm font-medium">Description and scope</label>
+            <textarea
+              rows={5}
+              value={form.description}
+              onChange={(e) => updateField("description", e.target.value)}
+              className={inputClass}
+              placeholder="Describe the project, requirements, and expected outcome..."
+            />
+          </div>
+        </div>
+
+        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-danger">{error}</p>}
+
+        <div className="flex justify-end gap-3 border-t border-border pt-5">
+          <Link href="/projects" className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-[#FAF9FD]">
+            Cancel
+          </Link>
+          <button type="submit" disabled={saving} className="rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-60">
+            {saving ? "Creating..." : "Create project"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
