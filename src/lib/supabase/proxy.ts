@@ -12,7 +12,7 @@ function isProtectedAppRoute(pathname: string) {
     "/invoices",
     "/proposals",
     "/ai",
-    "/onboarding",
+    "/setup",
   ];
 
   return protectedRoutes.some(
@@ -27,7 +27,8 @@ export async function updateSession(request: NextRequest) {
   });
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const supabaseKey =
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
   if (!supabaseUrl || !supabaseKey) {
     throw new Error("Missing Supabase environment variables.");
@@ -59,18 +60,25 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  // Refresh and validate the existing session.
+  // Refresh and validate the current session.
   const { data, error } = await supabase.auth.getClaims();
-
-  if (error) {
-    console.error("Supabase session validation failed:", error.message);
-  }
 
   const hasSession = Boolean(data?.claims?.sub);
 
-  // Create a guest session only when entering the protected app
-  // without an existing authenticated session.
-  if (!hasSession && isProtectedAppRoute(request.nextUrl.pathname)) {
+  if (error) {
+    console.error(
+      "Supabase session validation failed:",
+      error.message,
+    );
+  }
+
+  // Only create a guest session when there is no valid session
+  // and the visitor is entering a protected application route.
+  if (
+    !error &&
+    !hasSession &&
+    isProtectedAppRoute(request.nextUrl.pathname)
+  ) {
     const { error: guestError } =
       await supabase.auth.signInAnonymously();
 
