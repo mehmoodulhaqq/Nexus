@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, type FormEvent } from "react";
@@ -43,46 +44,91 @@ export default function SignInPage() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
+  async function hasGuestSession() {
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError) {
+      throw userError;
+    }
+
+    return Boolean(user?.is_anonymous);
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
     setError("");
     setLoading(true);
 
-    const { error: signInError } =
-      await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
+    try {
+      // Protect an existing guest workspace.
+      if (await hasGuestSession()) {
+        setError(
+          "You are currently using a guest workspace. To protect your existing data, please create an account from the sign-up page first. Signing into another account is not supported from an active guest session yet.",
+        );
+        return;
+      }
 
-    setLoading(false);
+      const { error: signInError } =
+        await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
 
-    if (signInError) {
-      setError(signInError.message);
-      return;
+      if (signInError) {
+        throw signInError;
+      }
+
+      router.replace("/dashboard");
+      router.refresh();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Something went wrong while signing in.",
+      );
+    } finally {
+      setLoading(false);
     }
-
-    router.replace("/dashboard");
-    router.refresh();
   }
 
   async function handleGoogleSignIn() {
     setError("");
     setGoogleLoading(true);
 
-    const { error: oauthError } =
-      await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: {
-          redirectTo: `${window.location.origin}/callback?next=/dashboard`,
-          queryParams: {
-            access_type: "offline",
-            prompt: "consent",
-          },
-        },
-      });
+    try {
+      // Do not replace an active guest session with another identity.
+      if (await hasGuestSession()) {
+        setError(
+          "You are currently using a guest workspace. Please create an account using email and password first so your existing data remains connected.",
+        );
+        return;
+      }
 
-    if (oauthError) {
-      setError(oauthError.message);
+      const { error: oauthError } =
+        await supabase.auth.signInWithOAuth({
+          provider: "google",
+          options: {
+            redirectTo: `${window.location.origin}/callback?next=/dashboard`,
+            queryParams: {
+              access_type: "offline",
+              prompt: "consent",
+            },
+          },
+        });
+
+      if (oauthError) {
+        throw oauthError;
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not connect to Google.",
+      );
       setGoogleLoading(false);
     }
   }
@@ -113,7 +159,9 @@ export default function SignInPage() {
           className="flex w-full items-center justify-center gap-3 rounded-lg border border-border bg-white px-4 py-3 text-sm font-semibold text-text-main transition hover:bg-[#FAF9FD] disabled:cursor-not-allowed disabled:opacity-60"
         >
           <GoogleIcon />
-          {googleLoading ? "Connecting to Google..." : "Continue with Google"}
+          {googleLoading
+            ? "Connecting to Google..."
+            : "Continue with Google"}
         </button>
 
         <div className="my-6 flex items-center gap-3">
@@ -177,12 +225,21 @@ export default function SignInPage() {
           </div>
 
           {error && (
-            <p
+            <div
               role="alert"
               className="rounded-lg bg-red-50 p-3 text-sm text-danger"
             >
               {error}
-            </p>
+
+              <p className="mt-2">
+                <Link
+                  href="/sign-up"
+                  className="font-semibold underline"
+                >
+                  Create an account instead
+                </Link>
+              </p>
+            </div>
           )}
 
           <button
@@ -201,6 +258,15 @@ export default function SignInPage() {
             className="font-semibold text-primary hover:underline"
           >
             Create one
+          </Link>
+        </p>
+
+        <p className="mt-4 text-center text-sm text-text-secondary">
+          <Link
+            href="/dashboard"
+            className="font-medium text-primary hover:underline"
+          >
+            Continue as a guest
           </Link>
         </p>
       </div>

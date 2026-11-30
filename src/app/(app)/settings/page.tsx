@@ -2,11 +2,26 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Save, UserRound, Building2, LogOut } from "lucide-react";
+import {
+  Save,
+  UserRound,
+  Building2,
+  LogOut,
+  UserPlus,
+  LogIn,
+  ShieldCheck,
+} from "lucide-react";
 
 import { createClient } from "@/lib/supabase/browser";
-import { Button, FormField, Input, Select, Textarea } from "@/components/shared-ui";
+import {
+  Button,
+  FormField,
+  Input,
+  Select,
+  Textarea,
+} from "@/components/shared-ui";
 
 const supabase = createClient();
 
@@ -60,9 +75,13 @@ export default function SettingsPage() {
   const [profile, setProfile] = useState<ProfileForm>({
     full_name: "",
   });
-  const [business, setBusiness] = useState<BusinessForm>(initialBusiness);
+
+  const [business, setBusiness] =
+    useState<BusinessForm>(initialBusiness);
 
   const [email, setEmail] = useState("");
+  const [isAnonymous, setIsAnonymous] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingBusiness, setSavingBusiness] = useState(false);
@@ -87,12 +106,13 @@ export default function SettingsPage() {
       if (!active) return;
 
       if (authError || !user) {
-        setError("Please sign in again to access your settings.");
+        setError("Your session could not be verified. Please try again.");
         setLoading(false);
         return;
       }
 
       setEmail(user.email || "");
+      setIsAnonymous(user.is_anonymous);
 
       const [
         { data: profileData, error: profileError },
@@ -129,19 +149,19 @@ export default function SettingsPage() {
             "",
         });
 
-       setBusiness({
-  business_name: businessData?.business_name ?? "",
-  email: businessData?.email ?? "",
-  phone: businessData?.phone ?? "",
-  website: businessData?.website ?? "",
-  address: businessData?.address ?? "",
-  city: businessData?.city ?? "",
-  country: businessData?.country ?? "",
-  tax_number: businessData?.tax_number ?? "",
-  default_currency: businessData?.default_currency ?? "USD",
-  invoice_prefix: businessData?.invoice_prefix ?? "INV",
-  proposal_prefix: businessData?.proposal_prefix ?? "PROP",
-});
+        setBusiness({
+          business_name: businessData?.business_name ?? "",
+          email: businessData?.email ?? "",
+          phone: businessData?.phone ?? "",
+          website: businessData?.website ?? "",
+          address: businessData?.address ?? "",
+          city: businessData?.city ?? "",
+          country: businessData?.country ?? "",
+          tax_number: businessData?.tax_number ?? "",
+          default_currency: businessData?.default_currency ?? "USD",
+          invoice_prefix: businessData?.invoice_prefix ?? "INV",
+          proposal_prefix: businessData?.proposal_prefix ?? "PROP",
+        });
       }
 
       setLoading(false);
@@ -182,7 +202,7 @@ export default function SettingsPage() {
     } = await supabase.auth.getUser();
 
     if (authError || !user) {
-      setError("Your session has expired. Please sign in again.");
+      setError("Your session has expired. Please try again.");
       setSavingProfile(false);
       return;
     }
@@ -239,7 +259,10 @@ export default function SettingsPage() {
       return;
     }
 
-    if (!business.invoice_prefix.trim() || !business.proposal_prefix.trim()) {
+    if (
+      !business.invoice_prefix.trim() ||
+      !business.proposal_prefix.trim()
+    ) {
       setError("Invoice and proposal prefixes are required.");
       return;
     }
@@ -252,7 +275,7 @@ export default function SettingsPage() {
     } = await supabase.auth.getUser();
 
     if (authError || !user) {
-      setError("Your session has expired. Please sign in again.");
+      setError("Your session has expired. Please try again.");
       setSavingBusiness(false);
       return;
     }
@@ -289,7 +312,12 @@ export default function SettingsPage() {
   }
 
   async function handleSignOut() {
+    // Never silently sign out a guest. Their workspace belongs
+    // to their anonymous user ID and must be preserved.
+    if (isAnonymous) return;
+
     setSigningOut(true);
+    setError("");
 
     const { error: signOutError } = await supabase.auth.signOut();
 
@@ -299,14 +327,16 @@ export default function SettingsPage() {
       return;
     }
 
-    router.replace("/sign-in");
+    router.replace("/");
     router.refresh();
   }
 
   if (loading) {
     return (
       <div className="page-container">
-        <p className="text-sm text-text-secondary">Loading settings...</p>
+        <p className="text-sm text-text-secondary">
+          Loading settings...
+        </p>
       </div>
     );
   }
@@ -318,25 +348,103 @@ export default function SettingsPage() {
           Settings
         </h1>
         <p className="mt-1 text-sm text-text-secondary">
-          Manage your personal profile and business information.
+          Manage your account, personal profile, and business information.
         </p>
       </div>
 
       {error && (
-        <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-danger">
+        <p
+          role="alert"
+          className="rounded-lg bg-red-50 p-3 text-sm text-danger"
+        >
           {error}
         </p>
       )}
 
+      {/* Account status */}
+      <section className="rounded-xl border border-border bg-white p-5">
+        <div className="flex items-start gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+            <ShieldCheck size={19} />
+          </span>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-semibold text-text-main">
+                Account
+              </h2>
+
+              <span
+                className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                  isAnonymous
+                    ? "bg-amber-50 text-amber-700"
+                    : "bg-green-50 text-green-700"
+                }`}
+              >
+                {isAnonymous ? "Guest workspace" : "Registered account"}
+              </span>
+            </div>
+
+            {isAnonymous ? (
+              <>
+                <p className="mt-2 text-sm leading-6 text-text-secondary">
+                  You are currently using Nexus as a guest. You can use
+                  your workspace without registering.
+                </p>
+
+                <p className="mt-2 text-sm leading-6 text-text-secondary">
+                  Create an account when you are ready to associate your
+                  workspace with an email address and access it again
+                  after signing in.
+                </p>
+
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <Link
+                    href="/sign-up"
+                    className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-hover"
+                  >
+                    <UserPlus size={16} />
+                    Create account
+                  </Link>
+
+                  <Link
+                    href="/sign-in"
+                    className="inline-flex items-center gap-2 rounded-lg border border-border bg-white px-4 py-2.5 text-sm font-semibold text-text-main transition hover:bg-[#FAF9FD]"
+                  >
+                    <LogIn size={16} />
+                    Log in
+                  </Link>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="mt-2 text-sm text-text-secondary">
+                  Your Nexus workspace is associated with your registered
+                  account.
+                </p>
+
+                <p className="mt-3 text-sm font-medium text-text-main">
+                  {email || "No email address available"}
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Personal profile */}
       <section className="rounded-xl border border-border bg-white">
         <div className="flex items-center gap-3 border-b border-border p-5">
           <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary-soft text-primary">
             <UserRound size={19} />
           </span>
+
           <div>
-            <h2 className="font-semibold text-text-main">Personal profile</h2>
+            <h2 className="font-semibold text-text-main">
+              Personal profile
+            </h2>
             <p className="text-xs text-text-secondary">
-              Your account information
+              Your personal information
             </p>
           </div>
         </div>
@@ -358,9 +466,12 @@ export default function SettingsPage() {
           <FormField label="Account email" htmlFor="account_email">
             <Input
               id="account_email"
-              value={email}
+              value={
+                email ||
+                (isAnonymous ? "Guest account — no email linked" : "")
+              }
               disabled
-              type="email"
+              type="text"
             />
           </FormField>
 
@@ -382,13 +493,17 @@ export default function SettingsPage() {
         </form>
       </section>
 
+      {/* Business information */}
       <section className="rounded-xl border border-border bg-white">
         <div className="flex items-center gap-3 border-b border-border p-5">
           <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary-soft text-primary">
             <Building2 size={19} />
           </span>
+
           <div>
-            <h2 className="font-semibold text-text-main">Business information</h2>
+            <h2 className="font-semibold text-text-main">
+              Business information
+            </h2>
             <p className="text-xs text-text-secondary">
               Used on your proposals and invoices
             </p>
@@ -503,12 +618,17 @@ export default function SettingsPage() {
             <h3 className="font-semibold text-text-main">
               Document numbering
             </h3>
+
             <p className="mt-1 text-xs text-text-secondary">
               These prefixes are used when generating new document numbers.
             </p>
 
             <div className="mt-4 grid gap-5 sm:grid-cols-2">
-              <FormField label="Invoice prefix" htmlFor="invoice_prefix" required>
+              <FormField
+                label="Invoice prefix"
+                htmlFor="invoice_prefix"
+                required
+              >
                 <Input
                   id="invoice_prefix"
                   required
@@ -520,7 +640,11 @@ export default function SettingsPage() {
                 />
               </FormField>
 
-              <FormField label="Proposal prefix" htmlFor="proposal_prefix" required>
+              <FormField
+                label="Proposal prefix"
+                htmlFor="proposal_prefix"
+                required
+              >
                 <Input
                   id="proposal_prefix"
                   required
@@ -552,24 +676,29 @@ export default function SettingsPage() {
         </form>
       </section>
 
-      <section className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-white p-5 sm:flex-row sm:items-center">
-        <div>
-          <h2 className="font-semibold text-text-main">Sign out</h2>
-          <p className="mt-1 text-sm text-text-secondary">
-            Sign out of your Nexus account on this device.
-          </p>
-        </div>
+      {/* Registered account sign-out */}
+      {!isAnonymous && (
+        <section className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-white p-5 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="font-semibold text-text-main">
+              Sign out
+            </h2>
+            <p className="mt-1 text-sm text-text-secondary">
+              Sign out of your Nexus account on this device.
+            </p>
+          </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          loading={signingOut}
-          onClick={handleSignOut}
-          leftIcon={<LogOut size={16} />}
-        >
-          Sign out
-        </Button>
-      </section>
+          <Button
+            type="button"
+            variant="outline"
+            loading={signingOut}
+            onClick={handleSignOut}
+            leftIcon={<LogOut size={16} />}
+          >
+            Sign out
+          </Button>
+        </section>
+      )}
     </div>
   );
 }

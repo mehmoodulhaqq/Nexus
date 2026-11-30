@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, type FormEvent } from "react";
@@ -48,42 +49,98 @@ export default function SignUpPage() {
   const [resending, setResending] = useState(false);
 
   const emailRedirectTo = () =>
-    `${window.location.origin}/callback?next=/setup`;
+    `${window.location.origin}/callback?next=/dashboard`;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
     setError("");
     setMessage("");
     setCanResend(false);
     setLoading(true);
 
-    const { data, error: signUpError } =
-      await supabase.auth.signUp({
-        email: email.trim(),
-        password,
-        options: {
-          data: { full_name: name.trim() },
-          emailRedirectTo: emailRedirectTo(),
-        },
-      });
+    try {
+      // Check whether the visitor already has a guest session.
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
 
-    setLoading(false);
+      if (userError) {
+        throw userError;
+      }
 
-    if (signUpError) {
-      setError(signUpError.message);
-      return;
+      if (user?.is_anonymous) {
+        // Upgrade the existing guest account.
+        // This preserves the user's Supabase ID and workspace data.
+        const { data, error: updateError } =
+          await supabase.auth.updateUser(
+  {
+    email: email.trim(),
+    password,
+    data: {
+      full_name: name.trim(),
+    },
+  },
+  {
+    emailRedirectTo: emailRedirectTo(),
+  },
+);
+
+        if (updateError) {
+          throw updateError;
+        }
+
+        // Email verification may be required.
+        if (!data.user?.email_confirmed_at) {
+          setCanResend(true);
+          setMessage(
+            "Your account details have been saved. Please check your email to confirm your address.",
+          );
+          return;
+        }
+
+        router.replace("/dashboard");
+        router.refresh();
+        return;
+      }
+
+      // Normal registration for visitors without a guest session.
+      const { data, error: signUpError } =
+        await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: {
+            data: {
+              full_name: name.trim(),
+            },
+            emailRedirectTo: emailRedirectTo(),
+          },
+        });
+
+      if (signUpError) {
+        throw signUpError;
+      }
+
+      if (data.session) {
+        router.replace("/dashboard");
+        router.refresh();
+        return;
+      }
+
+      setCanResend(true);
+      setMessage(
+        "Your account has been created. Please check your inbox and confirm your email address before signing in.",
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Something went wrong while creating your account.",
+      );
+    } finally {
+      setLoading(false);
     }
-
-    if (data.session) {
-      router.replace("/setup");
-      router.refresh();
-      return;
-    }
-
-    setCanResend(true);
-    setMessage(
-      "Your account has been created. Please check your inbox and confirm your email address before signing in.",
-    );
   }
 
   async function handleGoogleSignUp() {
@@ -91,20 +148,46 @@ export default function SignUpPage() {
     setMessage("");
     setGoogleLoading(true);
 
-    const { error: oauthError } =
-      await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: {
-          redirectTo: `${window.location.origin}/callback?next=/setup`,
-          queryParams: {
-            access_type: "offline",
-            prompt: "consent",
-          },
-        },
-      });
+    try {
+      // Google OAuth does not automatically upgrade an anonymous user.
+      // Do not silently replace the guest session and lose its workspace.
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
 
-    if (oauthError) {
-      setError(oauthError.message);
+      if (userError) {
+        throw userError;
+      }
+
+      if (user?.is_anonymous) {
+        setError(
+          "Google sign-up cannot safely upgrade your guest workspace yet. Please use email and password to preserve your existing data.",
+        );
+        return;
+      }
+
+      const { error: oauthError } =
+        await supabase.auth.signInWithOAuth({
+          provider: "google",
+          options: {
+            redirectTo: emailRedirectTo(),
+            queryParams: {
+              access_type: "offline",
+              prompt: "consent",
+            },
+          },
+        });
+
+      if (oauthError) {
+        throw oauthError;
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not connect to Google.",
+      );
       setGoogleLoading(false);
     }
   }
@@ -114,24 +197,31 @@ export default function SignUpPage() {
     setMessage("");
     setResending(true);
 
-    const { error: resendError } = await supabase.auth.resend({
-      type: "signup",
-      email: email.trim(),
-      options: {
-        emailRedirectTo: emailRedirectTo(),
-      },
-    });
+    try {
+      const { error: resendError } = await supabase.auth.resend({
+        type: "signup",
+        email: email.trim(),
+        options: {
+          emailRedirectTo: emailRedirectTo(),
+        },
+      });
 
-    setResending(false);
+      if (resendError) {
+        throw resendError;
+      }
 
-    if (resendError) {
-      setError(resendError.message);
-      return;
+      setMessage(
+        "A new verification email has been requested. Please check your inbox.",
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not resend the verification email.",
+      );
+    } finally {
+      setResending(false);
     }
-
-    setMessage(
-      "A new verification email has been requested. Please check your inbox.",
-    );
   }
 
   const busy = loading || googleLoading;
@@ -150,6 +240,8 @@ export default function SignUpPage() {
 
           <p className="mt-2 text-sm text-text-secondary">
             Set up your private business workspace with Nexus.
+            Already using Nexus as a guest? Your existing workspace
+            will stay connected when you register with email.
           </p>
         </div>
 
@@ -160,7 +252,9 @@ export default function SignUpPage() {
           className="flex w-full items-center justify-center gap-3 rounded-lg border border-border bg-white px-4 py-3 text-sm font-semibold text-text-main transition hover:bg-[#FAF9FD] disabled:cursor-not-allowed disabled:opacity-60"
         >
           <GoogleIcon />
-          {googleLoading ? "Connecting to Google..." : "Continue with Google"}
+          {googleLoading
+            ? "Connecting to Google..."
+            : "Continue with Google"}
         </button>
 
         <div className="my-6 flex items-center gap-3">
@@ -282,6 +376,15 @@ export default function SignUpPage() {
             className="font-semibold text-primary hover:underline"
           >
             Sign in
+          </Link>
+        </p>
+
+        <p className="mt-4 text-center text-sm text-text-secondary">
+          <Link
+            href="/dashboard"
+            className="font-medium text-primary hover:underline"
+          >
+            Continue using Nexus as a guest
           </Link>
         </p>
       </div>

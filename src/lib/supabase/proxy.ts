@@ -1,6 +1,25 @@
+
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "@/types/database";
+
+function isProtectedAppRoute(pathname: string) {
+  const protectedRoutes = [
+    "/dashboard",
+    "/settings",
+    "/clients",
+    "/projects",
+    "/invoices",
+    "/proposals",
+    "/ai",
+    "/onboarding",
+  ];
+
+  return protectedRoutes.some(
+    (route) =>
+      pathname === route || pathname.startsWith(`${route}/`),
+  );
+}
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
@@ -40,8 +59,28 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  // Refreshes the session when necessary and validates the JWT.
-  await supabase.auth.getClaims();
+  // Refresh and validate the existing session.
+  const { data, error } = await supabase.auth.getClaims();
+
+  if (error) {
+    console.error("Supabase session validation failed:", error.message);
+  }
+
+  const hasSession = Boolean(data?.claims?.sub);
+
+  // Create a guest session only when entering the protected app
+  // without an existing authenticated session.
+  if (!hasSession && isProtectedAppRoute(request.nextUrl.pathname)) {
+    const { error: guestError } =
+      await supabase.auth.signInAnonymously();
+
+    if (guestError) {
+      console.error(
+        "Could not create a guest session:",
+        guestError.message,
+      );
+    }
+  }
 
   return supabaseResponse;
 }
