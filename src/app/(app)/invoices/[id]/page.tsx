@@ -1,0 +1,660 @@
+
+"use client";
+
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { ArrowLeft, Printer, CheckCircle2 } from "lucide-react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { createClient } from "@/lib/supabase/browser";
+import { Button, FormField, Input, Select, Textarea } from "@/components/shared-ui";
+import {
+  calculateBalanceDue,
+  calculatePaymentStatus,
+  isInvoiceOverdue,
+} from "@/lib/calculations";
+import { formatCurrency, formatDate } from "@/lib/utils";
+
+const supabase = createClient();
+const db = supabase as unknown as SupabaseClient<any>;
+
+type InvoiceRow = {
+  id: string;
+  invoice_number: string;
+  client_id: string;
+  project_id: string | null;
+  status: "draft" | "sent" | "partially_paid" | "paid";
+  issue_date: string;
+  due_date: string;
+  currency: string;
+  subtotal: number;
+  discount_type: "fixed" | "percent" | null;
+  discount_value: number;
+  discount_amount: number;
+  tax_rate: number;
+  tax_amount: number;
+  total: number;
+  amount_paid: number;
+  notes: string | null;
+  payment_terms: string | null;
+  client_snapshot: Record<string, any>;
+  business_snapshot: Record<string, any>;
+  created_at: string;
+};
+
+type InvoiceItem = {
+  id: string;
+  description: string;
+  quantity: number;
+  rate: number;
+  amount: number;
+  position: number;
+};
+
+type Payment = {
+  id: string;
+  amount: number;
+  payment_date: string;
+  method: string | null;
+  reference: string | null;
+  note: string | null;
+};
+
+const paymentMethods = [
+  { label: "Bank transfer", value: "bank_transfer" },
+  { label: "Cash", value: "cash" },
+  { label: "PayPal", value: "paypal" },
+  { label: "Other", value: "other" },
+];
+
+function getToday() {
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+export default function InvoiceDetailsPage() {
+  const params = useParams<{ id: string }>();
+  const router = useRouter();
+  const invoiceId = params.id;
+
+  const [invoice, setInvoice] = useState<InvoiceRow | null>(null);
+  const [items, setItems] = useState<InvoiceItem[]>([]);
+  const [payments, setPayments] = useState<Payment[]>([]);
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  const [paymentForm, setPaymentForm] = useState({
+    amount: "",
+    payment_date: getToday(),
+    method: "bank_transfer",
+    reference: "",
+    note: "",
+  });
+
+  const loadInvoice = useCallback(async () => {
+    setLoading(true);
+    setError("");
+
+    const [
+      { data: invoiceData, error: invoiceError },
+      { data: itemData, error: itemError },
+      { data: paymentData, error: paymentError },
+    ] = await Promise.all([
+      db.from("invoices").select("*").eq("id", invoiceId).single(),
+
+      db
+        .from("invoice_items")
+        .select("id, description, quantity, rate, amount, position")
+        .eq("invoice_id", invoiceId)
+        .order("position"),
+
+      db
+        .from("payments")
+        .select("id, amount, payment_date, method, reference, note")
+        .eq("invoice_id", invoiceId)
+        .order("payment_date", { ascending: false }),
+    ]);
+
+    if (invoiceError || !invoiceData) {
+      setError(invoiceError?.message || "Invoice not found.");
+      setLoading(false);
+      return;
+    }
+
+    if (itemError || paymentError) {
+      setError(itemError?.message || paymentError?.message || "Could not load invoice details.");
+      setLoading(false);
+      return;
+    }
+
+    setInvoice(invoiceData as InvoiceRow);
+    setItems((itemData ?? []) as InvoiceItem[]);
+    setPayments((paymentData ?? []) as Payment[]);
+    setLoading(false);
+  }, [invoiceId]);
+
+  useEffect(() => {
+    void loadInvoice();
+  }, [loadInvoice]);
+
+  const total = Number(invoice?.total ?? 0);
+  const amountPaid = Number(invoice?.amount_paid ?? 0);
+  const balance = calculateBalanceDue(total, amountPaid);
+
+  const overdue =
+    invoice?.status !== "draft" &&
+    invoice?.status !== "paid" &&
+    isInvoiceOverdue(invoice?.due_date, balance);
+
+  async function markAsSent() {
+    if (!invoice || invoice.status !== "draft") return;
+
+    setSaving(true);
+    setError("");
+    setSuccess("");
+
+    const { error: updateError } = await db
+      .from("invoices")
+      .update({ status: "sent" })
+      .eq("id", invoiceId);
+
+    setSaving(false);
+
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
+
+    setSuccess("Invoice marked as sent. No email was sent.");
+    await loadInvoice();
+  }
+
+  async function recordPayment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!invoice) return;
+
+    setError("");
+    setSuccess("");
+
+    const amount = Number(paymentForm.amount);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setError("Enter a valid payment amount.");
+      return;
+    }
+
+    if (amount > balance) {
+      setError("Payment cannot exceed the outstanding balance.");
+      return;
+    }
+
+    setSaving(true);
+
+    const {
+      data: { user },
+      error: authError,
+    } = await db.auth.getUser();
+
+    if (authError || !user) {
+      setError("Your session has expired. Please sign in again.");
+      setSaving(false);
+      return;
+    }
+
+    const nextAmountPaid =
+      Math.round((amountPaid + amount + Number.EPSILON) * 100) / 100;
+
+    const paymentStatus = calculatePaymentStatus(total, nextAmountPaid);
+
+    const nextStatus =
+      paymentStatus === "paid"
+        ? "paid"
+        : paymentStatus === "partially_paid"
+          ? "partially_paid"
+          : invoice.status;
+
+    const { data: payment, error: paymentError } = await db
+      .from("payments")
+      .insert({
+        user_id: user.id,
+        invoice_id: invoiceId,
+        amount,
+        payment_date: paymentForm.payment_date,
+        method: paymentForm.method,
+        reference: paymentForm.reference.trim() || null,
+        note: paymentForm.note.trim() || null,
+      })
+      .select("id")
+      .single();
+
+    if (paymentError || !payment) {
+      setError(paymentError?.message || "Could not record payment.");
+      setSaving(false);
+      return;
+    }
+
+    const { error: updateError } = await db
+      .from("invoices")
+      .update({
+        amount_paid: nextAmountPaid,
+        status: nextStatus,
+      })
+      .eq("id", invoiceId);
+
+    if (updateError) {
+      // Roll back the payment record if the invoice update fails.
+      await db.from("payments").delete().eq("id", payment.id);
+
+      setError(updateError.message);
+      setSaving(false);
+      return;
+    }
+
+    setPaymentForm({
+      amount: "",
+      payment_date: getToday(),
+      method: "bank_transfer",
+      reference: "",
+      note: "",
+    });
+
+    setSaving(false);
+    setSuccess("Payment recorded successfully.");
+    await loadInvoice();
+  }
+
+  if (loading) {
+    return (
+      <p className="p-10 text-center text-sm text-text-secondary">
+        Loading invoice...
+      </p>
+    );
+  }
+
+  if (!invoice) {
+    return (
+      <div className="space-y-4">
+        <p role="alert" className="text-sm text-danger">
+          {error || "Invoice not found."}
+        </p>
+        <Link href="/invoices" className="text-sm text-primary hover:underline">
+          Back to invoices
+        </Link>
+      </div>
+    );
+  }
+
+  const client = invoice.client_snapshot ?? {};
+  const business = invoice.business_snapshot ?? {};
+
+  const statusLabel = overdue
+    ? "Overdue"
+    : invoice.status.replace("_", " ");
+
+  const statusClass = overdue
+    ? "bg-red-50 text-red-700"
+    : invoice.status === "paid"
+      ? "bg-emerald-50 text-emerald-700"
+      : invoice.status === "partially_paid"
+        ? "bg-amber-50 text-amber-700"
+        : invoice.status === "sent"
+          ? "bg-blue-50 text-blue-700"
+          : "bg-gray-100 text-gray-600";
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link
+          href="/invoices"
+          className="inline-flex items-center gap-2 text-sm text-text-secondary hover:text-primary"
+        >
+          <ArrowLeft size={16} />
+          Back to invoices
+        </Link>
+
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            onClick={() => window.print()}
+            leftIcon={<Printer size={16} />}
+          >
+            Print
+          </Button>
+
+          {invoice.status === "draft" && (
+            <Button
+              onClick={markAsSent}
+              loading={saving}
+              leftIcon={<CheckCircle2 size={16} />}
+            >
+              Mark as sent
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="font-heading text-2xl font-bold text-text-main">
+            {invoice.invoice_number}
+          </h1>
+          <p className="mt-1 text-sm text-text-secondary">
+            Created {formatDate(invoice.created_at)}
+          </p>
+        </div>
+
+        <span
+          className={`rounded-full px-3 py-1.5 text-xs font-semibold capitalize ${statusClass}`}
+        >
+          {statusLabel}
+        </span>
+      </div>
+
+      {error && (
+        <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-danger">
+          {error}
+        </p>
+      )}
+
+      {success && (
+        <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-success">
+          {success}
+        </p>
+      )}
+
+      <section className="rounded-xl border border-border bg-white p-6 print:border-0">
+        <div className="grid gap-8 sm:grid-cols-2">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
+              From
+            </p>
+            <h2 className="mt-3 font-semibold text-text-main">
+              {business.business_name || "Your business"}
+            </h2>
+            <div className="mt-2 space-y-1 text-sm text-text-secondary">
+              {business.email && <p>{business.email}</p>}
+              {business.phone && <p>{business.phone}</p>}
+              {business.website && <p>{business.website}</p>}
+              {business.address && <p>{business.address}</p>}
+              {(business.city || business.country) && (
+                <p>{[business.city, business.country].filter(Boolean).join(", ")}</p>
+              )}
+              {business.tax_number && <p>Tax number: {business.tax_number}</p>}
+            </div>
+          </div>
+
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
+              Bill to
+            </p>
+            <h2 className="mt-3 font-semibold text-text-main">
+              {client.name || "Client"}
+            </h2>
+            <div className="mt-2 space-y-1 text-sm text-text-secondary">
+              {client.company && <p>{client.company}</p>}
+              {client.email && <p>{client.email}</p>}
+              {client.phone && <p>{client.phone}</p>}
+              {client.address && <p>{client.address}</p>}
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-8 grid gap-4 border-y border-border py-5 sm:grid-cols-3">
+          <div>
+            <p className="text-xs text-text-secondary">Issue date</p>
+            <p className="mt-1 text-sm font-medium text-text-main">
+              {formatDate(invoice.issue_date)}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-text-secondary">Due date</p>
+            <p className="mt-1 text-sm font-medium text-text-main">
+              {formatDate(invoice.due_date)}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-text-secondary">Currency</p>
+            <p className="mt-1 text-sm font-medium text-text-main">
+              {invoice.currency}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-7 overflow-x-auto">
+          <table className="w-full min-w-[500px] text-left text-sm">
+            <thead className="border-b border-border text-xs text-text-secondary">
+              <tr>
+                <th className="py-3 font-medium">Description</th>
+                <th className="px-3 py-3 text-right font-medium">Quantity</th>
+                <th className="px-3 py-3 text-right font-medium">Rate</th>
+                <th className="py-3 text-right font-medium">Amount</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {items.map((item) => (
+                <tr key={item.id}>
+                  <td className="py-4 font-medium text-text-main">
+                    {item.description}
+                  </td>
+                  <td className="px-3 py-4 text-right text-text-secondary">
+                    {Number(item.quantity)}
+                  </td>
+                  <td className="px-3 py-4 text-right text-text-secondary">
+                    {formatCurrency(Number(item.rate), invoice.currency)}
+                  </td>
+                  <td className="py-4 text-right font-medium text-text-main">
+                    {formatCurrency(Number(item.amount), invoice.currency)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="ml-auto mt-7 max-w-sm space-y-3 text-sm">
+          <div className="flex justify-between gap-4">
+            <span className="text-text-secondary">Subtotal</span>
+            <span>{formatCurrency(Number(invoice.subtotal), invoice.currency)}</span>
+          </div>
+
+          <div className="flex justify-between gap-4">
+            <span className="text-text-secondary">Discount</span>
+            <span>
+              −{formatCurrency(Number(invoice.discount_amount), invoice.currency)}
+            </span>
+          </div>
+
+          <div className="flex justify-between gap-4">
+            <span className="text-text-secondary">
+              Tax ({Number(invoice.tax_rate)}%)
+            </span>
+            <span>{formatCurrency(Number(invoice.tax_amount), invoice.currency)}</span>
+          </div>
+
+          <div className="flex justify-between border-t border-border pt-3 text-base font-bold text-text-main">
+            <span>Total</span>
+            <span>{formatCurrency(total, invoice.currency)}</span>
+          </div>
+
+          <div className="flex justify-between gap-4">
+            <span className="text-text-secondary">Paid</span>
+            <span>{formatCurrency(amountPaid, invoice.currency)}</span>
+          </div>
+
+          <div className="flex justify-between gap-4 border-t border-border pt-3 font-bold text-text-main">
+            <span>Balance due</span>
+            <span>{formatCurrency(balance, invoice.currency)}</span>
+          </div>
+        </div>
+
+        {invoice.payment_terms && (
+          <div className="mt-8 border-t border-border pt-5">
+            <h3 className="text-sm font-semibold text-text-main">
+              Payment terms
+            </h3>
+            <p className="mt-2 whitespace-pre-wrap text-sm text-text-secondary">
+              {invoice.payment_terms}
+            </p>
+          </div>
+        )}
+
+        {invoice.notes && (
+          <div className="mt-5">
+            <h3 className="text-sm font-semibold text-text-main">Notes</h3>
+            <p className="mt-2 whitespace-pre-wrap text-sm text-text-secondary">
+              {invoice.notes}
+            </p>
+          </div>
+        )}
+      </section>
+
+      <section className="grid gap-6 lg:grid-cols-2">
+        <div className="rounded-xl border border-border bg-white p-6">
+          <h2 className="font-semibold text-text-main">Payment history</h2>
+
+          {payments.length === 0 ? (
+            <p className="mt-4 rounded-lg bg-[#FAF9FD] p-5 text-sm text-text-secondary">
+              No payments have been recorded for this invoice.
+            </p>
+          ) : (
+            <div className="mt-4 divide-y divide-border">
+              {payments.map((payment) => (
+                <div
+                  key={payment.id}
+                  className="flex items-start justify-between gap-4 py-4"
+                >
+                  <div>
+                    <p className="font-medium text-text-main">
+                      {formatCurrency(Number(payment.amount), invoice.currency)}
+                    </p>
+                    <p className="mt-1 text-xs capitalize text-text-secondary">
+                      {(payment.method || "other").replace("_", " ")} ·{" "}
+                      {formatDate(payment.payment_date)}
+                    </p>
+                    {payment.reference && (
+                      <p className="mt-1 text-xs text-text-secondary">
+                        Reference: {payment.reference}
+                      </p>
+                    )}
+                    {payment.note && (
+                      <p className="mt-1 text-xs text-text-secondary">
+                        {payment.note}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-xl border border-border bg-white p-6">
+          <h2 className="font-semibold text-text-main">Record a payment</h2>
+          <p className="mt-1 text-xs text-text-secondary">
+            Record money you have actually received. This does not process a payment.
+          </p>
+
+          {balance <= 0 ? (
+            <p className="mt-5 rounded-lg bg-emerald-50 p-4 text-sm text-emerald-700">
+              This invoice has been fully paid.
+            </p>
+          ) : (
+            <form onSubmit={recordPayment} className="mt-5 space-y-4">
+              <FormField
+                label={`Amount (maximum ${formatCurrency(balance, invoice.currency)})`}
+                htmlFor="payment_amount"
+                required
+              >
+                <Input
+                  id="payment_amount"
+                  type="number"
+                  min="0.01"
+                  max={balance}
+                  step="0.01"
+                  required
+                  value={paymentForm.amount}
+                  onChange={(event) =>
+                    setPaymentForm((current) => ({
+                      ...current,
+                      amount: event.target.value,
+                    }))
+                  }
+                />
+              </FormField>
+
+              <FormField label="Payment date" htmlFor="payment_date" required>
+                <Input
+                  id="payment_date"
+                  type="date"
+                  required
+                  value={paymentForm.payment_date}
+                  onChange={(event) =>
+                    setPaymentForm((current) => ({
+                      ...current,
+                      payment_date: event.target.value,
+                    }))
+                  }
+                />
+              </FormField>
+
+              <FormField label="Payment method" htmlFor="payment_method">
+                <Select
+                  id="payment_method"
+                  value={paymentForm.method}
+                  options={paymentMethods}
+                  onChange={(event) =>
+                    setPaymentForm((current) => ({
+                      ...current,
+                      method: event.target.value,
+                    }))
+                  }
+                />
+              </FormField>
+
+              <FormField label="Reference" htmlFor="payment_reference">
+                <Input
+                  id="payment_reference"
+                  value={paymentForm.reference}
+                  onChange={(event) =>
+                    setPaymentForm((current) => ({
+                      ...current,
+                      reference: event.target.value,
+                    }))
+                  }
+                  placeholder="Transaction or receipt ID"
+                />
+              </FormField>
+
+              <FormField label="Note" htmlFor="payment_note">
+                <Textarea
+                  id="payment_note"
+                  rows={2}
+                  value={paymentForm.note}
+                  onChange={(event) =>
+                    setPaymentForm((current) => ({
+                      ...current,
+                      note: event.target.value,
+                    }))
+                  }
+                />
+              </FormField>
+
+              <Button type="submit" loading={saving} block>
+                Record payment
+              </Button>
+            </form>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

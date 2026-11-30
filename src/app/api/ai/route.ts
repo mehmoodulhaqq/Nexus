@@ -1,0 +1,277 @@
+
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { aiMessageSchema } from "@/lib/validation";
+import { generateAIResponse, type AIHistoryMessage } from "@/lib/ai";
+
+export const runtime = "nodejs";
+export const maxDuration = 30;
+
+const CONTEXT_FIELDS: Record<string, string> = {
+  client: "name, company, email, phone, notes",
+  project:
+    "title, description, category, status, progress, budget, currency, start_date, deadline",
+  invoice:
+    "invoice_number, status, issue_date, due_date, currency, subtotal, total, amount_paid, notes, client_snapshot",
+  proposal:
+    "proposal_number, status, title, overview, requirements, scope, deliverables, timeline, pricing, currency, valid_until, terms",
+};
+
+async function loadWorkspaceContext(
+  db: any,
+  userId: string,
+  contextType: string,
+  contextId: string,
+) {
+  const fields = CONTEXT_FIELDS[contextType];
+
+  if (!fields) {
+    throw new Error("Unsupported context type.");
+  }
+
+  const { data, error } = await db
+    .from(contextType === "client"
+      ? "clients"
+      : contextType === "project"
+        ? "projects"
+        : contextType === "invoice"
+          ? "invoices"
+          : "proposals")
+    .select(fields)
+    .eq("id", contextId)
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error("Could not load workspace context.");
+  }
+
+  if (!data) {
+    throw new Error("The selected workspace record was not found.");
+  }
+
+  return JSON.stringify(data, null, 2);
+}
+
+export async function POST(request: Request) {
+  try {
+    const supabase = await createClient();
+    const db = supabase as any;
+
+    const {
+      data: { user },
+      error: authError,
+    } = await db.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: "You must be signed in to use Nexus AI." },
+        { status: 401 },
+      );
+    }
+
+    const body = await request.json();
+    const validation = aiMessageSchema.safeParse(body);
+
+    if (!validation.success) {
+      return NextResponse.json(
+        {
+          error:
+            validation.error.issues[0]?.message ||
+            "Invalid message.",
+        },
+        { status: 400 },
+      );
+    }
+
+    const {
+      conversation_id,
+      message,
+      tool,
+      context_type,
+      context_id,
+    } = validation.data;
+
+    let conversationId = conversation_id;
+    let history: AIHistoryMessage[] = [];
+
+    // Verify an existing conversation belongs to this user.
+    if (conversationId) {
+      const { data: existingConversation, error: conversationError } =
+        await db
+          .from("ai_conversations")
+          .select("id, tool, context_type, context_id")
+          .eq("id", conversationId)
+          .eq("user_id", user.id)
+          .maybeSingle();
+
+      if (conversationError || !existingConversation) {
+        return NextResponse.json(
+          { error: "Conversation not found." },
+          { status: 404 },
+        );
+      }
+
+      if (
+        existingConversation.tool !== tool ||
+        existingConversation.context_type !== (context_type ?? null) ||
+        existingConversation.context_id !== (context_id ?? null)
+      ) {
+        return NextResponse.json(
+          { error: "Conversation settings do not match this request." },
+          { status: 400 },
+        );
+      }
+
+      const { data: previousMessages, error: historyError } = await db
+        .from("ai_messages")
+        .select("role, content")
+        .eq("conversation_id", conversationId)
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(12);
+
+      if (historyError) {
+        return NextResponse.json(
+          { error: "Could not load conversation history." },
+          { status: 500 },
+        );
+      }
+
+      history = (previousMessages ?? [])
+        .reverse()
+        .map((item: { role: string; content: string }) => ({
+          role: item.role === "assistant" ? "model" : "user",
+          content: item.content,
+        }));
+    } else {
+      // Create a new conversation.
+      const title =
+        message.length > 55
+          ? `${message.slice(0, 52)}...`
+          : message;
+
+      const { data: newConversation, error: createError } = await db
+        .from("ai_conversations")
+        .insert({
+          user_id: user.id,
+          title: title || "New conversation",
+          tool,
+          context_type: context_type ?? null,
+          context_id: context_id ?? null,
+        })
+        .select("id")
+        .single();
+
+      if (createError || !newConversation) {
+        return NextResponse.json(
+          { error: "Could not create a conversation." },
+          { status: 500 },
+        );
+      }
+
+      conversationId = newConversation.id;
+    }
+
+    // Load optional context from the user's own records.
+    let context: string | undefined;
+
+    if (context_type && context_id) {
+      context = await loadWorkspaceContext(
+        db,
+        user.id,
+        context_type,
+        context_id,
+      );
+    }
+
+    // Save the user's message.
+    const { error: userMessageError } = await db
+      .from("ai_messages")
+      .insert({
+        user_id: user.id,
+        conversation_id: conversationId,
+        role: "user",
+        content: message,
+        metadata: {},
+      });
+
+    if (userMessageError) {
+      return NextResponse.json(
+        { error: "Could not save your message." },
+        { status: 500 },
+      );
+    }
+
+    // Generate AI response.
+    let answer: string;
+
+    try {
+      answer = await generateAIResponse({
+        tool,
+        message,
+        history,
+        context,
+      });
+    } catch (aiError) {
+      console.error("Nexus AI generation error:", aiError);
+
+      return NextResponse.json(
+        {
+          error:
+            aiError instanceof Error
+              ? aiError.message
+              : "AI generation failed. Please try again.",
+        },
+        { status: 502 },
+      );
+    }
+
+    // Save the assistant's response.
+    const { error: assistantMessageError } = await db
+      .from("ai_messages")
+      .insert({
+        user_id: user.id,
+        conversation_id: conversationId,
+        role: "assistant",
+        content: answer,
+        metadata: {},
+      });
+
+    if (assistantMessageError) {
+      console.error(
+        "Could not save Nexus AI response:",
+        assistantMessageError,
+      );
+
+      return NextResponse.json(
+        { error: "The response was generated but could not be saved." },
+        { status: 500 },
+      );
+    }
+
+    await db
+      .from("ai_conversations")
+      .update({ updated_at: new Date().toISOString() })
+      .eq("id", conversationId)
+      .eq("user_id", user.id);
+
+    return NextResponse.json({
+      success: true,
+      conversation_id: conversationId,
+      message: answer,
+    });
+  } catch (error) {
+    console.error("Nexus AI API error:", error);
+
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Something went wrong.",
+      },
+      { status: 500 },
+    );
+  }
+}
