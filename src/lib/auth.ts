@@ -1,3 +1,4 @@
+
 import "server-only";
 
 import { redirect } from "next/navigation";
@@ -6,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 export interface AuthenticatedUser {
   id: string;
   email: string | null;
+  isAnonymous: boolean;
 }
 
 export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
@@ -26,6 +28,7 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
   return {
     id: claims.sub,
     email: typeof claims.email === "string" ? claims.email : null,
+    isAnonymous: claims.is_anonymous === true,
   };
 }
 
