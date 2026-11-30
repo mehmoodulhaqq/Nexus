@@ -20,11 +20,16 @@ export default function ClientsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const loadClients = useCallback(async () => {
+  useEffect(() => {
+  let active = true;
+
+  async function fetchClients() {
     const { data, error: fetchError } = await supabase
       .from("clients")
       .select("id, name, company, email, phone, created_at")
       .order("created_at", { ascending: false });
+
+    if (!active) return;
 
     if (fetchError) {
       setError(fetchError.message);
@@ -34,11 +39,14 @@ export default function ClientsPage() {
     }
 
     setLoading(false);
-  }, []);
+  }
 
-  useEffect(() => {
-    void loadClients();
-  }, [loadClients]);
+  void fetchClients();
+
+  return () => {
+    active = false;
+  };
+}, []);
 
   async function deleteClient(id: string) {
     const confirmed = window.confirm(

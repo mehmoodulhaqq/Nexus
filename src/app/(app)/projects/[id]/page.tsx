@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams} from "next/navigation";
 import { createClient } from "@/lib/supabase/browser";
 import {
   ArrowLeft,
@@ -73,8 +73,7 @@ export default function ProjectDetailsPage() {
   const [notice, setNotice] = useState("");
 
   const loadProject = useCallback(async () => {
-    setLoading(true);
-    setError("");
+    
 
     const { data: projectData, error: projectError } = await supabase
       .from("projects")

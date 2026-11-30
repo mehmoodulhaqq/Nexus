@@ -9,7 +9,6 @@ import { createClient } from "@/lib/supabase/browser";
 import { Button, FormField, Input, Select, Textarea } from "@/components/shared-ui";
 
 const supabase = createClient();
-const db = supabase as any;
 
 type ProfileForm = {
   full_name: string;

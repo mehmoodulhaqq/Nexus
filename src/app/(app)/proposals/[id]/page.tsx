@@ -98,15 +98,35 @@ export default function ProposalDetailsPage() {
     [proposalId],
   );
 
-  useEffect(() => {
-    let active = true;
+ useEffect(() => {
+  let active = true;
 
-    void loadProposal(() => active);
+  async function fetchProposal() {
+    const { data, error: fetchError } = await supabase
+      .from("proposals")
+      .select("*")
+      .eq("id", proposalId)
+      .single();
 
-    return () => {
-      active = false;
-    };
-  }, [loadProposal]);
+    if (!active) return;
+
+    if (fetchError || !data) {
+      setProposal(null);
+      setError(fetchError?.message || "Proposal not found.");
+    } else {
+      setProposal(data);
+      setError("");
+    }
+
+    setLoading(false);
+  }
+
+  void fetchProposal();
+
+  return () => {
+    active = false;
+  };
+}, [proposalId]);
 
   async function updateStatus(status: ProposalRow["status"]) {
     if (!proposal || saving) return;
@@ -564,7 +584,7 @@ export default function ProposalDetailsPage() {
           Proposal actions
         </h2>
         <p className="mt-1 text-sm text-text-secondary">
-          Update the proposal's status as you communicate with your
+          Update the proposal&apos;s status as you communicate with your
           client. These actions do not send emails or create payments.
         </p>
 

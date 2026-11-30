@@ -91,7 +91,7 @@ setFullName(
             Workspace setup
           </p>
           <h1 className="font-heading text-2xl font-bold">
-            Let's set up your business
+            Let&apos;s set up your business
           </h1>
           <p className="mt-2 text-sm text-text-secondary">
             Add a few details to personalize your Nexus workspace.
