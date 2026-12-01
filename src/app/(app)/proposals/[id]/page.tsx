@@ -476,6 +476,35 @@ export default function ProposalDetailsPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
+      <style jsx global>{`
+        @media print {
+          @page {
+            size: A4;
+            margin: 14mm;
+          }
+
+          body * {
+            visibility: hidden !important;
+          }
+
+          #proposal-print,
+          #proposal-print * {
+            visibility: visible !important;
+          }
+
+          #proposal-print {
+            position: absolute !important;
+            top: 0 !important;
+            left: 0 !important;
+            width: 100% !important;
+            max-width: none !important;
+            margin: 0 !important;
+            border: none !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+          }
+        }
+      `}</style>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/proposals"
@@ -526,7 +555,10 @@ export default function ProposalDetailsPage() {
         </p>
       )}
 
-      <section className="rounded-xl border border-border bg-white p-6 print:border-0">
+      <section
+        id="proposal-print"
+        className="rounded-xl border border-border bg-white p-6 print:border-0"
+      >
         <div className="flex flex-col justify-between gap-6 border-b border-border pb-7 sm:flex-row">
           <div>
             <h2 className="text-xl font-bold tracking-tight text-text-main">

@@ -70,6 +70,67 @@ function getAIClient() {
   return genAI;
 }
 
+function getModels(): string[] {
+  const configuredModels = [
+    process.env.GEMINI_PRIMARY_MODEL || process.env.GEMINI_MODEL,
+    process.env.GEMINI_BACKUP_MODEL_1,
+    process.env.GEMINI_BACKUP_MODEL_2,
+  ];
+
+  const defaultModels = [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+  ];
+
+  return [...new Set(
+    [...configuredModels, ...defaultModels]
+      .filter((model): model is string => Boolean(model?.trim()))
+      .map((model) => model.trim()),
+  )];
+}
+
+function isTemporaryError(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+
+  const err = error as {
+    status?: number;
+    code?: number | string;
+    message?: string;
+    response?: { status?: number };
+  };
+
+  const status =
+    err.status ??
+    err.response?.status ??
+    (typeof err.code === "number" ? err.code : undefined);
+
+  if ([404, 408, 429, 500, 502, 503, 504].includes(Number(status))) {
+    return true;
+  }
+
+  const message = [
+    err.message,
+    typeof err.code === "string" ? err.code : "",
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+
+  return (
+    message.includes("unavailable") ||
+    message.includes("resource_exhausted") ||
+    message.includes("high demand") ||
+    message.includes("rate limit") ||
+    message.includes("timed out") ||
+    message.includes("timeout") ||
+    message.includes("econnreset") ||
+    message.includes("fetch failed")
+  );
+}
+
 export interface AIHistoryMessage {
   role: "user" | "model";
   content: string;
@@ -89,6 +150,7 @@ export async function generateAIResponse({
   context,
 }: GenerateAIResponseOptions): Promise<string> {
   const ai = getAIClient();
+  const models = getModels();
 
   const systemInstruction = [
     SYSTEM_PROMPTS[tool],
@@ -114,21 +176,47 @@ ${context}`
     },
   ];
 
-  const response = await ai.models.generateContent({
-    model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-    contents,
-    config: {
-      systemInstruction,
-      temperature: 0.7,
-      maxOutputTokens: 2048,
-    },
-  });
+  let lastError: unknown;
 
-  const answer = response.text?.trim();
+  for (const model of models) {
+    try {
+      console.info(`Nexus AI: Trying model ${model}`);
 
-  if (!answer) {
-    throw new Error("The AI returned an empty response. Please try again.");
+      const response = await ai.models.generateContent({
+        model,
+        contents,
+        config: {
+          systemInstruction,
+          temperature: 0.7,
+          maxOutputTokens: 2048,
+        },
+      });
+
+      const answer = response.text?.trim();
+
+      if (!answer) {
+        throw new Error("The AI returned an empty response.");
+      }
+
+      console.info(`Nexus AI: Successful response from ${model}`);
+
+      return answer;
+    } catch (error) {
+      lastError = error;
+
+      console.error(`Nexus AI: Model ${model} failed.`, error);
+
+      if (!isTemporaryError(error)) {
+        throw error;
+      }
+
+      console.warn(`Nexus AI: Trying the next available model.`);
+    }
   }
 
-  return answer;
+  console.error("Nexus AI: All configured models failed.", lastError);
+
+  throw new Error(
+    "Nexus AI is temporarily unavailable. Please try again shortly.",
+  );
 }

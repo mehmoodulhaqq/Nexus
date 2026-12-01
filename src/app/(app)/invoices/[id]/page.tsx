@@ -689,6 +689,35 @@ export default function InvoiceDetailsPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
+      <style jsx global>{`
+        @media print {
+          @page {
+            size: A4;
+            margin: 14mm;
+          }
+
+          body * {
+            visibility: hidden !important;
+          }
+
+          #invoice-print,
+          #invoice-print * {
+            visibility: visible !important;
+          }
+
+          #invoice-print {
+            position: absolute !important;
+            top: 0 !important;
+            left: 0 !important;
+            width: 100% !important;
+            max-width: none !important;
+            margin: 0 !important;
+            border: none !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+          }
+        }
+      `}</style>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/invoices"
@@ -754,7 +783,10 @@ export default function InvoiceDetailsPage() {
         </p>
       )}
 
-      <section className="rounded-xl border border-border bg-white p-6 print:border-0">
+      <section
+        id="invoice-print"
+        className="rounded-xl border border-border bg-white p-6 print:border-0"
+      >
         <div className="grid gap-8 sm:grid-cols-2">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
