@@ -3,24 +3,6 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "@/types/database";
 
-function isProtectedAppRoute(pathname: string) {
-  const protectedRoutes = [
-    "/dashboard",
-    "/settings",
-    "/clients",
-    "/projects",
-    "/invoices",
-    "/proposals",
-    "/ai",
-    "/setup",
-  ];
-
-  return protectedRoutes.some(
-    (route) =>
-      pathname === route || pathname.startsWith(`${route}/`),
-  );
-}
-
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
     request,
@@ -30,8 +12,9 @@ export async function updateSession(request: NextRequest) {
   const supabaseKey =
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
+  // Guest access should still work without Supabase configuration.
   if (!supabaseUrl || !supabaseKey) {
-    throw new Error("Missing Supabase environment variables.");
+    return supabaseResponse;
   }
 
   const supabase = createServerClient<Database>(
@@ -60,34 +43,15 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  // Refresh and validate the current session.
-  const { data, error } = await supabase.auth.getClaims();
-
-  const hasSession = Boolean(data?.claims?.sub);
+  // Refresh and validate an existing authenticated session.
+  // Never create an anonymous Supabase account for guests.
+  const { error } = await supabase.auth.getClaims();
 
   if (error) {
     console.error(
       "Supabase session validation failed:",
       error.message,
     );
-  }
-
-  // Only create a guest session when there is no valid session
-  // and the visitor is entering a protected application route.
-  if (
-    !error &&
-    !hasSession &&
-    isProtectedAppRoute(request.nextUrl.pathname)
-  ) {
-    const { error: guestError } =
-      await supabase.auth.signInAnonymously();
-
-    if (guestError) {
-      console.error(
-        "Could not create a guest session:",
-        guestError.message,
-      );
-    }
   }
 
   return supabaseResponse;
