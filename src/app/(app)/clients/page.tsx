@@ -1,18 +1,23 @@
-
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/browser";
+import { getGuestRecords, deleteGuestRecord } from "@/lib/guest/database";
 import type { Tables } from "@/types/database";
 import { Plus, Search, Users, Trash2, ArrowUpRight } from "lucide-react";
-
-const supabase = createClient();
 
 type ClientRow = Pick<
   Tables<"clients">,
   "id" | "name" | "company" | "email" | "phone" | "created_at"
 >;
+
+function hasSupabaseConfig() {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
 
 export default function ClientsPage() {
   const [clients, setClients] = useState<ClientRow[]>([]);
@@ -21,53 +26,141 @@ export default function ClientsPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-  let active = true;
+    let active = true;
 
-  async function fetchClients() {
-    const { data, error: fetchError } = await supabase
-      .from("clients")
-      .select("id, name, company, email, phone, created_at")
-      .order("created_at", { ascending: false });
-
-    if (!active) return;
-
-    if (fetchError) {
-      setError(fetchError.message);
-    } else {
-      setClients(data ?? []);
+    async function fetchClients() {
+      setLoading(true);
       setError("");
+
+      try {
+        let isGuest = true;
+
+        if (hasSupabaseConfig()) {
+          const supabase = createClient();
+          const {
+            data: { user },
+            error: authError,
+          } = await supabase.auth.getUser();
+
+          if (authError) {
+            throw new Error(authError.message);
+          }
+
+          if (user) {
+            isGuest = false;
+
+            const { data, error: fetchError } = await supabase
+              .from("clients")
+              .select("id, name, company, email, phone, created_at")
+              .order("created_at", { ascending: false });
+
+            if (fetchError) throw fetchError;
+
+            if (active) setClients(data ?? []);
+          }
+        }
+
+        if (isGuest) {
+          const records = getGuestRecords("clients");
+
+          const sorted = [...records].sort(
+            (a, b) =>
+              new Date(b.created_at).getTime() -
+              new Date(a.created_at).getTime(),
+          );
+
+          if (active) {
+            setClients(
+              sorted.map((client) => ({
+                id: client.id,
+                name: client.name,
+                company: client.company,
+                email: client.email,
+                phone: client.phone,
+                created_at: client.created_at,
+              })),
+            );
+          }
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : "Could not load clients.",
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
     }
 
-    setLoading(false);
-  }
+    void fetchClients();
 
-  void fetchClients();
-
-  return () => {
-    active = false;
-  };
-}, []);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function deleteClient(id: string) {
     const confirmed = window.confirm(
-      "Delete this client? Projects and invoices linked to this client may prevent deletion.",
+      "Delete this client? Projects, invoices, or proposals linked to this client may prevent deletion.",
     );
 
     if (!confirmed) return;
 
-    const { error: deleteError } = await supabase
-      .from("clients")
-      .delete()
-      .eq("id", id);
+    try {
+      let isGuest = true;
 
-    if (deleteError) {
-      setError(deleteError.message);
-      return;
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError) throw authError;
+
+        if (user) {
+          isGuest = false;
+
+          const { error: deleteError } = await supabase
+            .from("clients")
+            .delete()
+            .eq("id", id);
+
+          if (deleteError) throw deleteError;
+        }
+      }
+
+      if (isGuest) {
+        const linkedProjects = getGuestRecords("projects").some(
+          (project) => project.client_id === id,
+        );
+        const linkedInvoices = getGuestRecords("invoices").some(
+          (invoice) => invoice.client_id === id,
+        );
+        const linkedProposals = getGuestRecords("proposals").some(
+          (proposal) => proposal.client_id === id,
+        );
+
+        if (linkedProjects || linkedInvoices || linkedProposals) {
+          setError(
+            "This client has linked projects, invoices, or proposals. Remove those links before deleting the client.",
+          );
+          return;
+        }
+
+        deleteGuestRecord("clients", id);
+      }
+
+      setClients((current) =>
+        current.filter((client) => client.id !== id),
+      );
+      setError("");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not delete this client.",
+      );
     }
-
-    setClients((current) =>
-      current.filter((client) => client.id !== id),
-    );
   }
 
   const filteredClients = useMemo(() => {

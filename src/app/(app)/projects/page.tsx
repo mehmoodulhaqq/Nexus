@@ -3,43 +3,115 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/browser";
+import { getGuestRecords } from "@/lib/guest/database";
+import type { Tables } from "@/types/database";
 import { Plus, Search, FolderKanban } from "lucide-react";
 
-const supabase = createClient();
+type Project = Pick<
+  Tables<"projects">,
+  | "id"
+  | "title"
+  | "status"
+  | "progress"
+  | "budget"
+  | "currency"
+  | "deadline"
+  | "client_id"
+  | "created_at"
+>;
 
-type Project = {
-  id: string;
-  title: string;
-  status: "active" | "completed" | "on_hold" | "cancelled";
-  progress: number;
-  budget: number;
-  currency: string;
-  deadline: string | null;
-  client_id: string | null;
+type Client = Pick<Tables<"clients">, "id" | "name">;
+
+type ProjectWithClient = Project & {
   clients?: { name: string } | null;
 };
 
+function hasSupabaseConfig() {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
+
 export default function ProjectsPage() {
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectWithClient[]>([]);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let active = true;
+
     async function loadProjects() {
-      const { data, error } = await supabase
-        .from("projects")
-        .select("id, title, status, progress, budget, currency, deadline, client_id, clients(name)")
-        .order("created_at", { ascending: false });
+      try {
+        if (hasSupabaseConfig()) {
+          const supabase = createClient();
+          const {
+            data: { user },
+            error: authError,
+          } = await supabase.auth.getUser();
 
-      if (error) setError(error.message);
-      else setProjects((data ?? []) as unknown as Project[]);
+          if (authError) throw authError;
 
-      setLoading(false);
+          if (user) {
+            const { data, error: queryError } = await supabase
+              .from("projects")
+              .select(
+                "id, title, status, progress, budget, currency, deadline, client_id, created_at, clients(name)",
+              )
+              .order("created_at", { ascending: false });
+
+            if (queryError) throw queryError;
+
+            if (active) {
+              setProjects((data ?? []) as unknown as ProjectWithClient[]);
+            }
+
+            return;
+          }
+        }
+
+        const guestProjects = getGuestRecords("projects");
+        const guestClients = getGuestRecords("clients");
+
+        const clientsById = new Map<string, Client>(
+          guestClients.map((client) => [
+            client.id,
+            { id: client.id, name: client.name },
+          ]),
+        );
+
+        const result: ProjectWithClient[] = guestProjects
+          .sort(
+            (a, b) =>
+              new Date(b.created_at).getTime() -
+              new Date(a.created_at).getTime(),
+          )
+          .map((project) => ({
+            ...project,
+            clients: project.client_id
+              ? clientsById.get(project.client_id) ?? null
+              : null,
+          }));
+
+        if (active) setProjects(result);
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : "Could not load projects.",
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
     }
 
     void loadProjects();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const filteredProjects = useMemo(() => {
@@ -64,7 +136,9 @@ export default function ProjectsPage() {
     <div className="space-y-8">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className="font-heading text-2xl font-bold text-text-main">Projects</h1>
+          <h1 className="font-heading text-2xl font-bold text-text-main">
+            Projects
+          </h1>
           <p className="mt-1 text-sm text-text-secondary">
             Track your work, deadlines, tasks, and deliverables.
           </p>
@@ -82,12 +156,23 @@ export default function ProjectsPage() {
       <div className="grid gap-4 sm:grid-cols-3">
         {[
           { label: "Total projects", value: projects.length },
-          { label: "Active", value: projects.filter((p) => p.status === "active").length },
-          { label: "Completed", value: projects.filter((p) => p.status === "completed").length },
+          {
+            label: "Active",
+            value: projects.filter((p) => p.status === "active").length,
+          },
+          {
+            label: "Completed",
+            value: projects.filter((p) => p.status === "completed").length,
+          },
         ].map((item) => (
-          <div key={item.label} className="rounded-xl border border-border bg-white p-5">
+          <div
+            key={item.label}
+            className="rounded-xl border border-border bg-white p-5"
+          >
             <p className="text-sm text-text-secondary">{item.label}</p>
-            <p className="mt-3 text-2xl font-bold text-text-main">{item.value}</p>
+            <p className="mt-3 text-2xl font-bold text-text-main">
+              {item.value}
+            </p>
           </div>
         ))}
       </div>
@@ -95,7 +180,10 @@ export default function ProjectsPage() {
       <div className="rounded-xl border border-border bg-white">
         <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row">
           <div className="relative flex-1">
-            <Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary" />
+            <Search
+              size={17}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
+            />
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -117,14 +205,28 @@ export default function ProjectsPage() {
           </select>
         </div>
 
-        {error && <p role="alert" className="m-4 rounded-lg bg-red-50 p-3 text-sm text-danger">{error}</p>}
+        {error && (
+          <p
+            role="alert"
+            className="m-4 rounded-lg bg-red-50 p-3 text-sm text-danger"
+          >
+            {error}
+          </p>
+        )}
 
         {loading ? (
-          <p className="p-10 text-center text-sm text-text-secondary">Loading projects...</p>
+          <p className="p-10 text-center text-sm text-text-secondary">
+            Loading projects...
+          </p>
         ) : filteredProjects.length === 0 ? (
           <div className="p-12 text-center">
-            <FolderKanban size={30} className="mx-auto text-text-secondary" />
-            <h2 className="mt-4 font-semibold text-text-main">No projects found</h2>
+            <FolderKanban
+              size={30}
+              className="mx-auto text-text-secondary"
+            />
+            <h2 className="mt-4 font-semibold text-text-main">
+              No projects found
+            </h2>
             <p className="mt-1 text-sm text-text-secondary">
               Create a project or adjust your search filters.
             </p>
@@ -139,11 +241,15 @@ export default function ProjectsPage() {
               >
                 <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                   <div className="min-w-0">
-                    <h2 className="font-semibold text-text-main">{project.title}</h2>
+                    <h2 className="font-semibold text-text-main">
+                      {project.title}
+                    </h2>
                     <p className="mt-1 text-sm text-text-secondary">
                       {project.clients?.name ?? "No client assigned"}
                       {project.deadline
-                        ? ` · Due ${new Date(`${project.deadline}T00:00:00`).toLocaleDateString()}`
+                        ? ` · Due ${new Date(
+                            `${project.deadline}T00:00:00`,
+                          ).toLocaleDateString()}`
                         : ""}
                     </p>
                   </div>
@@ -157,7 +263,12 @@ export default function ProjectsPage() {
                       <div className="h-1.5 overflow-hidden rounded-full bg-[#EEEAF8]">
                         <div
                           className="h-full rounded-full bg-primary"
-                          style={{ width: `${project.progress}%` }}
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.max(0, project.progress),
+                            )}%`,
+                          }}
                         />
                       </div>
                     </div>
@@ -169,7 +280,8 @@ export default function ProjectsPage() {
                 </div>
 
                 <p className="mt-3 text-sm font-semibold text-text-main">
-                  {project.currency} {Number(project.budget).toLocaleString()}
+                  {project.currency}{" "}
+                  {Number(project.budget).toLocaleString()}
                 </p>
               </Link>
             ))}

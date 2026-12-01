@@ -2,19 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  Plus,
-  Search,
-  FileText,
-  ArrowUpRight,
-} from "lucide-react";
+import { Plus, Search, FileText, ArrowUpRight } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/browser";
+import { getGuestRecords } from "@/lib/guest/database";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { StatusBadge } from "@/components/shared-ui";
 import type { Tables } from "@/types/database";
-
-const supabase = createClient();
 
 type ProposalRow = Pick<
   Tables<"proposals">,
@@ -29,12 +23,16 @@ type ProposalRow = Pick<
   | "created_at"
 >;
 
-type ClientRow = Pick<
-  Tables<"clients">,
-  "id" | "name" | "company"
->;
+type ClientRow = Pick<Tables<"clients">, "id" | "name" | "company">;
 
 type StatusFilter = "all" | ProposalRow["status"];
+
+function hasSupabaseConfig() {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
 
 export default function ProposalsPage() {
   const [proposals, setProposals] = useState<ProposalRow[]>([]);
@@ -49,39 +47,102 @@ export default function ProposalsPage() {
     let active = true;
 
     async function loadProposals() {
+      setLoading(true);
       setError("");
 
-      const [
-        { data: proposalData, error: proposalError },
-        { data: clientData, error: clientError },
-      ] = await Promise.all([
-        supabase
-          .from("proposals")
-          .select(
-            "id, client_id, proposal_number, title, status, pricing, currency, valid_until, created_at",
-          )
-          .order("created_at", { ascending: false }),
+      try {
+        let useGuestStorage = !hasSupabaseConfig();
 
-        supabase
-          .from("clients")
-          .select("id, name, company")
-          .order("name"),
-      ]);
+        if (!useGuestStorage) {
+          const supabase = createClient();
+          const {
+            data: { user },
+            error: authError,
+          } = await supabase.auth.getUser();
 
-      if (!active) return;
+          if (authError || !user) {
+            useGuestStorage = true;
+          } else {
+            const [
+              { data: proposalData, error: proposalError },
+              { data: clientData, error: clientError },
+            ] = await Promise.all([
+              supabase
+                .from("proposals")
+                .select(
+                  "id, client_id, proposal_number, title, status, pricing, currency, valid_until, created_at",
+                )
+                .order("created_at", { ascending: false }),
 
-      if (proposalError || clientError) {
-        setError(
-          proposalError?.message ||
-            clientError?.message ||
-            "Could not load proposals.",
-        );
-      } else {
-        setProposals(proposalData ?? []);
-        setClients(clientData ?? []);
+              supabase
+                .from("clients")
+                .select("id, name, company")
+                .order("name"),
+            ]);
+
+            if (!active) return;
+
+            if (proposalError || clientError) {
+              setError(
+                proposalError?.message ||
+                  clientError?.message ||
+                  "Could not load proposals.",
+              );
+            } else {
+              setProposals(proposalData ?? []);
+              setClients(clientData ?? []);
+            }
+
+            setLoading(false);
+            return;
+          }
+        }
+
+        if (useGuestStorage) {
+          const guestProposals = getGuestRecords("proposals");
+          const guestClients = getGuestRecords("clients");
+
+          if (!active) return;
+
+          setProposals(
+            guestProposals
+              .sort(
+                (a, b) =>
+                  new Date(b.created_at).getTime() -
+                  new Date(a.created_at).getTime(),
+              )
+              .map((proposal) => ({
+                id: proposal.id,
+                client_id: proposal.client_id,
+                proposal_number: proposal.proposal_number,
+                title: proposal.title,
+                status: proposal.status,
+                pricing: proposal.pricing,
+                currency: proposal.currency,
+                valid_until: proposal.valid_until,
+                created_at: proposal.created_at,
+              })),
+          );
+
+          setClients(
+            guestClients.map((client) => ({
+              id: client.id,
+              name: client.name,
+              company: client.company,
+            })),
+          );
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Could not load proposals.",
+          );
+        }
       }
 
-      setLoading(false);
+      if (active) setLoading(false);
     }
 
     void loadProposals();
@@ -126,18 +187,10 @@ export default function ProposalsPage() {
   const counts = useMemo(
     () => ({
       total: proposals.length,
-      draft: proposals.filter(
-        (item) => item.status === "draft",
-      ).length,
-      sent: proposals.filter(
-        (item) => item.status === "sent",
-      ).length,
-      accepted: proposals.filter(
-        (item) => item.status === "accepted",
-      ).length,
-      declined: proposals.filter(
-        (item) => item.status === "declined",
-      ).length,
+      draft: proposals.filter((item) => item.status === "draft").length,
+      sent: proposals.filter((item) => item.status === "sent").length,
+      accepted: proposals.filter((item) => item.status === "accepted").length,
+      declined: proposals.filter((item) => item.status === "declined").length,
     }),
     [proposals],
   );
@@ -175,9 +228,7 @@ export default function ProposalsPage() {
             key={item.label}
             className="rounded-xl border border-border bg-white p-5"
           >
-            <p className="text-sm text-text-secondary">
-              {item.label}
-            </p>
+            <p className="text-sm text-text-secondary">{item.label}</p>
             <p className="mt-3 text-2xl font-bold text-text-main">
               {item.value}
             </p>

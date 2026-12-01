@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -11,13 +11,23 @@ import {
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/browser";
+import {
+  createGuestId,
+  getGuestRecords,
+  saveGuestRecord,
+} from "@/lib/guest/database";
 import { Button, StatusBadge } from "@/components/shared-ui";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import type { Json, Tables } from "@/types/database";
 
-const supabase = createClient();
-
 type ProposalRow = Tables<"proposals">;
+
+function hasSupabaseConfig() {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
 
 function getDeliverables(value: Json): string[] {
   if (Array.isArray(value)) {
@@ -65,68 +75,87 @@ export default function ProposalDetailsPage() {
   const router = useRouter();
   const proposalId = params.id;
 
-  const [proposal, setProposal] =
-    useState<ProposalRow | null>(null);
+  const [proposal, setProposal] = useState<ProposalRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const loadProposal = useCallback(
-    async (isActive: () => boolean = () => true) => {
+  useEffect(() => {
+    let active = true;
+
+    async function loadProposal() {
       setLoading(true);
       setError("");
 
-      const { data, error: fetchError } = await supabase
-        .from("proposals")
-        .select("*")
-        .eq("id", proposalId)
-        .single();
+      try {
+        let useGuestStorage = !hasSupabaseConfig();
 
-      if (!isActive()) return;
+        if (!useGuestStorage) {
+          const supabase = createClient();
+          const {
+            data: { user },
+            error: authError,
+          } = await supabase.auth.getUser();
 
-      if (fetchError || !data) {
-        setProposal(null);
-        setError(fetchError?.message || "Proposal not found.");
-        setLoading(false);
-        return;
+          if (authError || !user) {
+            useGuestStorage = true;
+          } else {
+            const { data, error: fetchError } = await supabase
+              .from("proposals")
+              .select("*")
+              .eq("id", proposalId)
+              .single();
+
+            if (!active) return;
+
+            if (fetchError || !data) {
+              setProposal(null);
+              setError(fetchError?.message || "Proposal not found.");
+            } else {
+              setProposal(data);
+            }
+
+            setLoading(false);
+            return;
+          }
+        }
+
+        if (useGuestStorage) {
+          const guestProposal = getGuestRecords("proposals").find(
+            (item) => item.id === proposalId,
+          );
+
+          if (!active) return;
+
+          setProposal(
+            guestProposal ? (guestProposal as ProposalRow) : null,
+          );
+
+          if (!guestProposal) {
+            setError("Proposal not found.");
+          }
+        }
+      } catch (err) {
+        if (active) {
+          setProposal(null);
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Could not load proposal.",
+          );
+        }
       }
 
-      setProposal(data);
-      setLoading(false);
-    },
-    [proposalId],
-  );
-
- useEffect(() => {
-  let active = true;
-
-  async function fetchProposal() {
-    const { data, error: fetchError } = await supabase
-      .from("proposals")
-      .select("*")
-      .eq("id", proposalId)
-      .single();
-
-    if (!active) return;
-
-    if (fetchError || !data) {
-      setProposal(null);
-      setError(fetchError?.message || "Proposal not found.");
-    } else {
-      setProposal(data);
-      setError("");
+      if (active) setLoading(false);
     }
 
-    setLoading(false);
-  }
+    void loadProposal();
 
-  void fetchProposal();
-
-  return () => {
-    active = false;
-  };
-}, [proposalId]);
+    return () => {
+      active = false;
+    };
+  }, [proposalId]);
 
   async function updateStatus(status: ProposalRow["status"]) {
     if (!proposal || saving) return;
@@ -149,24 +178,62 @@ export default function ProposalDetailsPage() {
     setError("");
     setSuccess("");
 
-    const { error: updateError } = await supabase
-      .from("proposals")
-      .update({ status })
-      .eq("id", proposalId);
+    try {
+      let useGuestStorage = !hasSupabaseConfig();
 
-    if (updateError) {
-      setError(updateError.message);
-      setSaving(false);
-      return;
+      if (!useGuestStorage) {
+        const supabase = createClient();
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError || !user) {
+          useGuestStorage = true;
+        } else {
+          const { error: updateError } = await supabase
+            .from("proposals")
+            .update({ status, updated_at: new Date().toISOString() })
+            .eq("id", proposalId);
+
+          if (updateError) throw new Error(updateError.message);
+        }
+      }
+
+      if (useGuestStorage) {
+        const updatedProposal = {
+          ...proposal,
+          status,
+          updated_at: new Date().toISOString(),
+        };
+
+        saveGuestRecord("proposals", updatedProposal);
+        setProposal(updatedProposal);
+      } else {
+        setProposal((current) =>
+          current
+            ? {
+                ...current,
+                status,
+                updated_at: new Date().toISOString(),
+              }
+            : current,
+        );
+      }
+
+      setSuccess(
+        status === "sent"
+          ? "Proposal marked as sent. No email was sent."
+          : `Proposal marked as ${status}.`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not update proposal.",
+      );
     }
 
-    setSuccess(
-      status === "sent"
-        ? "Proposal marked as sent. No email was sent."
-        : `Proposal marked as ${status}.`,
-    );
-
-    await loadProposal();
     setSaving(false);
   }
 
@@ -190,87 +257,133 @@ export default function ProposalDetailsPage() {
     setError("");
     setSuccess("");
 
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    try {
+      let useGuestStorage = !hasSupabaseConfig();
 
-    if (authError || !user) {
-      setError("Your session has expired. Please sign in again.");
-      setSaving(false);
-      return;
-    }
+      const deliverablesText = getDeliverables(
+        proposal.deliverables,
+      )
+        .map((item) => `- ${item}`)
+        .join("\n");
 
-    const deliverablesText = getDeliverables(
-      proposal.deliverables,
-    )
-      .map((item) => `- ${item}`)
-      .join("\n");
+      const projectDescription = [
+        proposal.overview,
+        proposal.scope,
+        proposal.requirements
+          ? `Client requirements:\n${proposal.requirements}`
+          : "",
+        proposal.timeline
+          ? `Proposed timeline:\n${proposal.timeline}`
+          : "",
+        deliverablesText
+          ? `Deliverables:\n${deliverablesText}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
 
-    const projectDescription = [
-      proposal.overview,
-      proposal.scope,
-      proposal.requirements
-        ? `Client requirements:\n${proposal.requirements}`
-        : "",
-      proposal.timeline
-        ? `Proposed timeline:\n${proposal.timeline}`
-        : "",
-      deliverablesText
-        ? `Deliverables:\n${deliverablesText}`
-        : "",
-    ]
-      .filter(Boolean)
-      .join("\n\n");
+      let projectId: string;
 
-    const { data: project, error: projectError } =
-      await supabase
-        .from("projects")
-        .insert({
-          user_id: user.id,
+      if (!useGuestStorage) {
+        const supabase = createClient();
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError || !user) {
+          useGuestStorage = true;
+        } else {
+          const { data: project, error: projectError } =
+            await supabase
+              .from("projects")
+              .insert({
+                user_id: user.id,
+                client_id: proposal.client_id,
+                title: proposal.title,
+                description: projectDescription,
+                status: "active",
+                progress: 0,
+                budget: proposal.pricing ?? 0,
+                currency: proposal.currency,
+                start_date: null,
+                deadline: null,
+              })
+              .select("id")
+              .single();
+
+          if (projectError || !project) {
+            throw new Error(
+              projectError?.message || "Could not create the project.",
+            );
+          }
+
+          projectId = project.id;
+
+          const { error: linkError } = await supabase
+            .from("proposals")
+            .update({
+              project_id: projectId,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", proposalId);
+
+          if (linkError) {
+            const { error: rollbackError } = await supabase
+              .from("projects")
+              .delete()
+              .eq("id", projectId);
+
+            throw new Error(
+              rollbackError
+                ? `${linkError.message} The new project could not be removed automatically.`
+                : linkError.message,
+            );
+          }
+        }
+      }
+
+      if (useGuestStorage) {
+        const now = new Date().toISOString();
+        projectId = createGuestId();
+
+        saveGuestRecord("projects", {
+          id: projectId,
           client_id: proposal.client_id,
           title: proposal.title,
           description: projectDescription,
+          category: null,
           status: "active",
+          progress: 0,
           budget: proposal.pricing ?? 0,
           currency: proposal.currency,
           start_date: null,
           deadline: null,
-        })
-        .select("id")
-        .single();
+          completed_at: null,
+          created_at: now,
+          updated_at: now,
+        });
 
-    if (projectError || !project) {
+        const updatedProposal = {
+          ...proposal,
+          project_id: projectId,
+          updated_at: now,
+        };
+
+        saveGuestRecord("proposals", updatedProposal);
+        setProposal(updatedProposal);
+      }
+
+      router.push(`/projects/${projectId}`);
+      router.refresh();
+    } catch (err) {
       setError(
-        projectError?.message || "Could not create the project.",
+        err instanceof Error
+          ? err.message
+          : "Could not create the project.",
       );
       setSaving(false);
-      return;
     }
-
-    const { error: linkError } = await supabase
-      .from("proposals")
-      .update({ project_id: project.id })
-      .eq("id", proposalId);
-
-    if (linkError) {
-      // Roll back the new project if linking it to the proposal fails.
-      const { error: rollbackError } = await supabase
-        .from("projects")
-        .delete()
-        .eq("id", project.id);
-
-      setError(
-        rollbackError
-          ? `${linkError.message} The new project could not be removed automatically.`
-          : linkError.message,
-      );
-      setSaving(false);
-      return;
-    }
-
-    router.push(`/projects/${project.id}`);
-    router.refresh();
   }
 
   if (loading) {

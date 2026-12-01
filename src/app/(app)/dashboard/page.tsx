@@ -1,7 +1,13 @@
 
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -15,11 +21,12 @@ import {
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/browser";
+import {
+  getGuestRecords,
+} from "@/lib/guest/database";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { StatusBadge } from "@/components/shared-ui";
 import type { Json, Tables } from "@/types/database";
-
-const supabase = createClient();
 
 type Project = Pick<
   Tables<"projects">,
@@ -40,10 +47,23 @@ type Invoice = Pick<
 
 type Proposal = Pick<
   Tables<"proposals">,
-  "id" | "proposal_number" | "title" | "status" | "pricing" | "currency" | "created_at"
+  | "id"
+  | "proposal_number"
+  | "title"
+  | "status"
+  | "pricing"
+  | "currency"
+  | "created_at"
 >;
 
 type Client = Pick<Tables<"clients">, "id" | "name" | "company">;
+
+function hasSupabaseConfig() {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
 
 function getSnapshotText(snapshot: Json, key: string): string | null {
   if (
@@ -55,7 +75,10 @@ function getSnapshotText(snapshot: Json, key: string): string | null {
   }
 
   const value = snapshot[key];
-  return typeof value === "string" && value.trim() ? value : null;
+
+  return typeof value === "string" && value.trim()
+    ? value
+    : null;
 }
 
 function getClientName(invoice: Invoice) {
@@ -75,6 +98,32 @@ function getLocalDateString() {
   return `${year}-${month}-${day}`;
 }
 
+function getGuestDashboardData() {
+  const projects = getGuestRecords("projects")
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+    .slice(0, 6);
+
+  const invoices = getGuestRecords("invoices")
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+
+  const proposals = getGuestRecords("proposals")
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .slice(0, 5);
+
+  const clients = getGuestRecords("clients")
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+
+  const businessSettings = getGuestRecords("business_settings")[0];
+
+  return {
+    projects,
+    invoices,
+    proposals,
+    clients,
+    businessName: businessSettings?.business_name ?? "",
+  };
+}
+
 export default function DashboardPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -84,91 +133,137 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const loadDashboard = useCallback(async () => {
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+  const loadDashboard = useCallback(
+    async (isActive: () => boolean) => {
+      setLoading(true);
+      setError("");
 
-    if (authError || !user) {
-      setError("Your session could not be verified.");
-      setLoading(false);
-      return;
-    }
+      try {
+        // Guests use browser storage and do not need a Supabase account.
+        if (!hasSupabaseConfig()) {
+          const data = getGuestDashboardData();
 
-    const [
-      projectResult,
-      invoiceResult,
-      proposalResult,
-      clientResult,
-      settingsResult,
-    ] = await Promise.all([
-      supabase
-        .from("projects")
-        .select("id, title, status, progress, deadline, currency, budget")
-        .order("updated_at", { ascending: false })
-        .limit(6),
+          if (!isActive()) return;
 
-      supabase
-        .from("invoices")
-        .select(
-          "id, invoice_number, status, total, amount_paid, currency, due_date, client_snapshot",
-        )
-        .order("created_at", { ascending: false }),
+          setProjects(data.projects);
+          setInvoices(data.invoices);
+          setProposals(data.proposals);
+          setClients(data.clients);
+          setBusinessName(data.businessName);
+          return;
+        }
 
-      supabase
-        .from("proposals")
-        .select(
-          "id, proposal_number, title, status, pricing, currency, created_at",
-        )
-        .order("created_at", { ascending: false })
-        .limit(5),
+        const supabase = createClient();
 
-      supabase
-        .from("clients")
-        .select("id, name, company")
-        .order("created_at", { ascending: false }),
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
 
-      supabase
-        .from("business_settings")
-        .select("business_name")
-        .eq("user_id", user.id)
-        .maybeSingle(),
-    ]);
+        if (!isActive()) return;
 
-    const failedResult = [
-      projectResult,
-      invoiceResult,
-      proposalResult,
-      clientResult,
-      settingsResult,
-    ].find((result) => result.error);
+        if (authError) {
+          throw new Error(
+            "Your session could not be verified. Please try again.",
+          );
+        }
 
-    if (failedResult?.error) {
-      setError(failedResult.error.message);
-      setLoading(false);
-      return;
-    }
+        // No authenticated user means this browser is using guest mode.
+        if (!user) {
+          const data = getGuestDashboardData();
 
-    setProjects(projectResult.data ?? []);
-    setInvoices(invoiceResult.data ?? []);
-    setProposals(proposalResult.data ?? []);
-    setClients(clientResult.data ?? []);
-    setBusinessName(settingsResult.data?.business_name ?? "");
-    setError("");
-    setLoading(false);
-  }, []);
+          if (!isActive()) return;
+
+          setProjects(data.projects);
+          setInvoices(data.invoices);
+          setProposals(data.proposals);
+          setClients(data.clients);
+          setBusinessName(data.businessName);
+          return;
+        }
+
+        const [
+          projectResult,
+          invoiceResult,
+          proposalResult,
+          clientResult,
+          settingsResult,
+        ] = await Promise.all([
+          supabase
+            .from("projects")
+            .select(
+              "id, title, status, progress, deadline, currency, budget",
+            )
+            .order("updated_at", { ascending: false })
+            .limit(6),
+
+          supabase
+            .from("invoices")
+            .select(
+              "id, invoice_number, status, total, amount_paid, currency, due_date, client_snapshot",
+            )
+            .order("created_at", { ascending: false }),
+
+          supabase
+            .from("proposals")
+            .select(
+              "id, proposal_number, title, status, pricing, currency, created_at",
+            )
+            .order("created_at", { ascending: false })
+            .limit(5),
+
+          supabase
+            .from("clients")
+            .select("id, name, company")
+            .order("created_at", { ascending: false }),
+
+          supabase
+            .from("business_settings")
+            .select("business_name")
+            .eq("user_id", user.id)
+            .maybeSingle(),
+        ]);
+
+        if (!isActive()) return;
+
+        const failedResult = [
+          projectResult,
+          invoiceResult,
+          proposalResult,
+          clientResult,
+          settingsResult,
+        ].find((result) => result.error);
+
+        if (failedResult?.error) {
+          throw new Error(failedResult.error.message);
+        }
+
+        setProjects(projectResult.data ?? []);
+        setInvoices(invoiceResult.data ?? []);
+        setProposals(proposalResult.data ?? []);
+        setClients(clientResult.data ?? []);
+        setBusinessName(settingsResult.data?.business_name ?? "");
+      } catch (err) {
+        if (!isActive()) return;
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Could not load your dashboard.",
+        );
+      } finally {
+        if (isActive()) {
+          setLoading(false);
+        }
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     let active = true;
 
-    async function load() {
-      await loadDashboard();
-    }
-
-    void load().then(() => {
-      if (!active) return;
-    });
+    void loadDashboard(() => active);
 
     return () => {
       active = false;
@@ -178,7 +273,11 @@ export default function DashboardPage() {
   const summary = useMemo(() => {
     const outstanding = invoices.reduce(
       (sum, invoice) =>
-        sum + Math.max(0, Number(invoice.total) - Number(invoice.amount_paid)),
+        sum +
+        Math.max(
+          0,
+          Number(invoice.total) - Number(invoice.amount_paid),
+        ),
       0,
     );
 
@@ -192,7 +291,8 @@ export default function DashboardPage() {
     ).length;
 
     const overdueInvoices = invoices.filter((invoice) => {
-      const balance = Number(invoice.total) - Number(invoice.amount_paid);
+      const balance =
+        Number(invoice.total) - Number(invoice.amount_paid);
 
       return (
         balance > 0 &&
@@ -214,7 +314,9 @@ export default function DashboardPage() {
   if (loading) {
     return (
       <div className="page-container">
-        <p className="text-sm text-text-secondary">Loading your dashboard...</p>
+        <p className="text-sm text-text-secondary">
+          Loading your dashboard...
+        </p>
       </div>
     );
   }
@@ -251,7 +353,10 @@ export default function DashboardPage() {
       </div>
 
       {error && (
-        <p role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-danger">
+        <p
+          role="alert"
+          className="rounded-lg bg-red-50 p-4 text-sm text-danger"
+        >
           {error}
         </p>
       )}
@@ -285,7 +390,10 @@ export default function DashboardPage() {
 
       {summary.overdueInvoices.length > 0 && (
         <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
-          <CircleAlert className="mt-0.5 shrink-0 text-danger" size={19} />
+          <CircleAlert
+            className="mt-0.5 shrink-0 text-danger"
+            size={19}
+          />
           <div>
             <p className="font-semibold text-danger">
               {summary.overdueInvoices.length} overdue invoice
@@ -308,7 +416,9 @@ export default function DashboardPage() {
         <section className="rounded-xl border border-border bg-white">
           <div className="flex items-center justify-between border-b border-border p-5">
             <div>
-              <h2 className="font-semibold text-text-main">Recent projects</h2>
+              <h2 className="font-semibold text-text-main">
+                Recent projects
+              </h2>
               <p className="mt-1 text-xs text-text-secondary">
                 Your latest project activity
               </p>
@@ -355,7 +465,10 @@ export default function DashboardPage() {
                       <div
                         className="h-full rounded-full bg-primary"
                         style={{
-                          width: `${Math.min(100, Math.max(0, project.progress || 0))}%`,
+                          width: `${Math.min(
+                            100,
+                            Math.max(0, project.progress || 0),
+                          )}%`,
                         }}
                       />
                     </div>
@@ -372,7 +485,9 @@ export default function DashboardPage() {
         <section className="rounded-xl border border-border bg-white">
           <div className="flex items-center justify-between border-b border-border p-5">
             <div>
-              <h2 className="font-semibold text-text-main">Recent invoices</h2>
+              <h2 className="font-semibold text-text-main">
+                Recent invoices
+              </h2>
               <p className="mt-1 text-xs text-text-secondary">
                 Latest billing activity
               </p>
@@ -410,7 +525,10 @@ export default function DashboardPage() {
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="text-sm font-semibold text-text-main">
-                      {formatCurrency(Number(invoice.total), invoice.currency)}
+                      {formatCurrency(
+                        Number(invoice.total),
+                        invoice.currency,
+                      )}
                     </p>
                     <div className="mt-1">
                       <StatusBadge status={invoice.status} />
@@ -426,7 +544,9 @@ export default function DashboardPage() {
       <section className="rounded-xl border border-border bg-white">
         <div className="flex items-center justify-between border-b border-border p-5">
           <div>
-            <h2 className="font-semibold text-text-main">Recent proposals</h2>
+            <h2 className="font-semibold text-text-main">
+              Recent proposals
+            </h2>
             <p className="mt-1 text-xs text-text-secondary">
               Keep track of potential work
             </p>
@@ -455,7 +575,10 @@ export default function DashboardPage() {
                 className="rounded-lg border border-border p-4 hover:border-primary"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <FileText size={17} className="shrink-0 text-primary" />
+                  <FileText
+                    size={17}
+                    className="shrink-0 text-primary"
+                  />
                   <StatusBadge status={proposal.status} />
                 </div>
                 <p className="mt-3 truncate text-sm font-semibold text-text-main">
@@ -467,7 +590,10 @@ export default function DashboardPage() {
                 <p className="mt-3 text-sm font-medium text-text-main">
                   {proposal.pricing === null
                     ? "Price not set"
-                    : formatCurrency(Number(proposal.pricing), proposal.currency)}
+                    : formatCurrency(
+                        Number(proposal.pricing),
+                        proposal.currency,
+                      )}
                 </p>
               </Link>
             ))}
@@ -563,10 +689,17 @@ function QuickLink({
         {icon}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block font-semibold text-text-main">{title}</span>
-        <span className="mt-1 block text-xs text-text-secondary">{text}</span>
+        <span className="block font-semibold text-text-main">
+          {title}
+        </span>
+        <span className="mt-1 block text-xs text-text-secondary">
+          {text}
+        </span>
       </span>
-      <ArrowRight size={17} className="shrink-0 text-text-secondary" />
+      <ArrowRight
+        size={17}
+        className="shrink-0 text-text-secondary"
+      />
     </Link>
   );
 }

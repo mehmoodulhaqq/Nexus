@@ -12,27 +12,25 @@ import {
   Loader2,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/browser";
+import { getGuestRecords } from "@/lib/guest/database";
+import type { Tables } from "@/types/database";
 
-const supabase = createClient();
+type InvoiceRow = Pick<
+  Tables<"invoices">,
+  | "id"
+  | "invoice_number"
+  | "client_id"
+  | "project_id"
+  | "status"
+  | "issue_date"
+  | "due_date"
+  | "currency"
+  | "total"
+  | "amount_paid"
+  | "created_at"
+>;
 
-type InvoiceRow = {
-  id: string;
-  invoice_number: string;
-  client_id: string;
-  project_id: string | null;
-  status: "draft" | "sent" | "paid" | "partially_paid";
-  issue_date: string;
-  due_date: string;
-  currency: string;
-  total: number;
-  amount_paid: number;
-  created_at: string;
-};
-
-type ClientRow = {
-  id: string;
-  name: string;
-};
+type ClientRow = Pick<Tables<"clients">, "id" | "name">;
 
 type Invoice = InvoiceRow & {
   client_name: string;
@@ -57,12 +55,23 @@ const filters: { label: string; value: Filter }[] = [
   { label: "Overdue", value: "overdue" },
 ];
 
+function hasSupabaseConfig() {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
+
 function formatMoney(amount: number, currency: string) {
-  return new Intl.NumberFormat(undefined, {
-    style: "currency",
-    currency,
-    maximumFractionDigits: 2,
-  }).format(amount);
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency,
+      maximumFractionDigits: 2,
+    }).format(amount);
+  } catch {
+    return `${currency} ${amount.toFixed(2)}`;
+  }
 }
 
 function formatDate(date: string) {
@@ -73,6 +82,16 @@ function formatDate(date: string) {
     month: "short",
     year: "numeric",
   }).format(new Date(`${date}T00:00:00`));
+}
+
+function getTodayString() {
+  const today = new Date();
+
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
 }
 
 function getInvoiceStatus(invoice: Invoice) {
@@ -99,6 +118,109 @@ function getStatusStyles(invoice: Invoice) {
   }
 }
 
+async function loadGuestInvoices(): Promise<Invoice[]> {
+  const [invoiceRecords, clientRecords] = await Promise.all([
+    getGuestRecords("invoices"),
+    getGuestRecords("clients"),
+  ]);
+
+  const clientMap = new Map(
+    clientRecords.map((client) => [client.id, client.name]),
+  );
+
+  const todayString = getTodayString();
+
+  return invoiceRecords
+    .map((invoice) => {
+      const total = Number(invoice.total) || 0;
+      const amountPaid = Number(invoice.amount_paid) || 0;
+      const balance = Math.max(0, total - amountPaid);
+
+      const isOverdue =
+        invoice.status !== "draft" &&
+        invoice.status !== "paid" &&
+        invoice.due_date < todayString &&
+        balance > 0;
+
+      return {
+        ...invoice,
+        total,
+        amount_paid: amountPaid,
+        client_name: clientMap.get(invoice.client_id) ?? "Unknown client",
+        balance,
+        is_overdue: isOverdue,
+      };
+    })
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+async function loadRegisteredInvoices(): Promise<Invoice[]> {
+  const supabase = createClient();
+
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError) throw authError;
+
+  if (!user) {
+    return loadGuestInvoices();
+  }
+
+  const { data: invoiceData, error: invoiceError } = await supabase
+    .from("invoices")
+    .select(
+      "id, invoice_number, client_id, project_id, status, issue_date, due_date, currency, total, amount_paid, created_at",
+    )
+    .order("created_at", { ascending: false });
+
+  if (invoiceError) throw invoiceError;
+
+  const rows = (invoiceData ?? []) as InvoiceRow[];
+  const clientIds = [...new Set(rows.map((invoice) => invoice.client_id))];
+
+  let clients: ClientRow[] = [];
+
+  if (clientIds.length > 0) {
+    const { data: clientData, error: clientError } = await supabase
+      .from("clients")
+      .select("id, name")
+      .in("id", clientIds);
+
+    if (clientError) throw clientError;
+
+    clients = (clientData ?? []) as ClientRow[];
+  }
+
+  const clientMap = new Map(
+    clients.map((client) => [client.id, client.name]),
+  );
+
+  const todayString = getTodayString();
+
+  return rows.map((invoice) => {
+    const total = Number(invoice.total) || 0;
+    const amountPaid = Number(invoice.amount_paid) || 0;
+    const balance = Math.max(0, total - amountPaid);
+
+    const isOverdue =
+      invoice.status !== "draft" &&
+      invoice.status !== "paid" &&
+      invoice.due_date < todayString &&
+      balance > 0;
+
+    return {
+      ...invoice,
+      total,
+      amount_paid: amountPaid,
+      client_name: clientMap.get(invoice.client_id) ?? "Unknown client",
+      balance,
+      is_overdue: isOverdue,
+    };
+  });
+}
+
 export default function InvoicesPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
@@ -107,78 +229,38 @@ export default function InvoicesPage() {
   const [activeFilter, setActiveFilter] = useState<Filter>("all");
 
   useEffect(() => {
+    let active = true;
+
     async function loadInvoices() {
       setLoading(true);
       setError("");
 
-      const { data: invoiceData, error: invoiceError } = await supabase
-        .from("invoices")
-        .select(
-          "id, invoice_number, client_id, project_id, status, issue_date, due_date, currency, total, amount_paid, created_at"
-        )
-        .order("created_at", { ascending: false });
+      try {
+        const data = hasSupabaseConfig()
+          ? await loadRegisteredInvoices()
+          : await loadGuestInvoices();
 
-      if (invoiceError) {
-        setError(invoiceError.message);
-        setLoading(false);
-        return;
-      }
-
-      const rows = (invoiceData ?? []) as unknown as InvoiceRow[];
-      const clientIds = [...new Set(rows.map((invoice) => invoice.client_id))];
-
-      let clients: ClientRow[] = [];
-
-      if (clientIds.length > 0) {
-        const { data: clientData, error: clientError } = await supabase
-          .from("clients")
-          .select("id, name")
-          .in("id", clientIds);
-
-        if (clientError) {
-          setError(clientError.message);
-          setLoading(false);
-          return;
+        if (active) {
+          setInvoices(data);
         }
-
-        clients = (clientData ?? []) as unknown as ClientRow[];
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Could not load invoices.",
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
       }
-
-      const clientMap = new Map(
-        clients.map((client) => [client.id, client.name])
-      );
-
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const todayString = today.toISOString().slice(0, 10);
-
-      const mappedInvoices: Invoice[] = rows.map((invoice) => {
-        const balance = Math.max(
-          0,
-          Number(invoice.total) - Number(invoice.amount_paid)
-        );
-
-        const isOverdue =
-          invoice.status !== "draft" &&
-          invoice.status !== "paid" &&
-          invoice.due_date < todayString &&
-          balance > 0;
-
-        return {
-          ...invoice,
-          total: Number(invoice.total),
-          amount_paid: Number(invoice.amount_paid),
-          client_name: clientMap.get(invoice.client_id) ?? "Unknown client",
-          balance,
-          is_overdue: isOverdue,
-        };
-      });
-
-      setInvoices(mappedInvoices);
-      setLoading(false);
     }
 
-    loadInvoices();
+    void loadInvoices();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const filteredInvoices = useMemo(() => {
@@ -220,7 +302,7 @@ export default function InvoicesPage() {
         outstanding: 0,
         overdue: 0,
         overdueCount: 0,
-      }
+      },
     );
   }, [invoices]);
 
@@ -408,12 +490,10 @@ export default function InvoicesPage() {
                     <td className="px-5 py-4">
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${getStatusStyles(
-                          invoice
+                          invoice,
                         )}`}
                       >
-                        {invoice.is_overdue && (
-                          <CircleAlert size={12} />
-                        )}
+                        {invoice.is_overdue && <CircleAlert size={12} />}
                         {getInvoiceStatus(invoice)}
                       </span>
                     </td>

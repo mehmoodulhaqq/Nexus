@@ -5,6 +5,14 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/browser";
 import {
+  getGuestRecords,
+  getGuestRecord,
+  saveGuestRecord,
+  deleteGuestRecord,
+  type GuestRecord,
+} from "@/lib/guest/database";
+import type { Tables } from "@/types/database";
+import {
   ArrowLeft,
   ExternalLink,
   FolderKanban,
@@ -12,28 +20,19 @@ import {
   Trash2,
 } from "lucide-react";
 
-const supabase = createClient();
+type ClientRow = Omit<Tables<"clients">, "user_id">;
 
-type ClientRow = {
-  id: string;
-  name: string;
-  company: string | null;
-  email: string | null;
-  phone: string | null;
-  address: string | null;
-  website: string | null;
-  notes: string | null;
-  created_at: string;
-};
+type ProjectRow = Pick<
+  Tables<"projects">,
+  "id" | "title" | "status" | "budget" | "currency" | "deadline"
+>;
 
-type ProjectRow = {
-  id: string;
-  title: string;
-  status: string;
-  budget: number;
-  currency: string;
-  deadline: string | null;
-};
+function hasSupabaseConfig() {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
 
 export default function ClientDetailsPage() {
   const params = useParams<{ id: string }>();
@@ -48,43 +47,103 @@ export default function ClientDetailsPage() {
   const [success, setSuccess] = useState("");
 
   useEffect(() => {
+    let active = true;
+
     async function loadClient() {
       setLoading(true);
       setError("");
 
-      const { data: clientData, error: clientError } = await supabase
-        .from("clients")
-        .select("*")
-        .eq("id", clientId)
-        .single();
+      try {
+        let isGuest = true;
 
-      if (clientError || !clientData) {
-        setError(clientError?.message || "Client not found.");
-        setLoading(false);
-        return;
+        if (hasSupabaseConfig()) {
+          const supabase = createClient();
+          const {
+            data: { user },
+            error: authError,
+          } = await supabase.auth.getUser();
+
+          if (authError) throw authError;
+
+          if (user) {
+            isGuest = false;
+
+            const { data: clientData, error: clientError } =
+              await supabase
+                .from("clients")
+                .select("*")
+                .eq("id", clientId)
+                .single();
+
+            if (clientError) throw clientError;
+
+            const { data: projectData, error: projectError } =
+              await supabase
+                .from("projects")
+                .select("id, title, status, budget, currency, deadline")
+                .eq("client_id", clientId)
+                .order("created_at", { ascending: false });
+
+            if (projectError) throw projectError;
+
+            if (active) {
+              setClient(clientData as ClientRow);
+              setProjects(projectData ?? []);
+            }
+          }
+        }
+
+        if (isGuest) {
+          const guestClient = getGuestRecord("clients", clientId);
+
+          if (!guestClient) {
+            throw new Error("Client not found.");
+          }
+
+          const guestProjects = getGuestRecords("projects")
+            .filter((project) => project.client_id === clientId)
+            .sort(
+              (a, b) =>
+                new Date(b.created_at).getTime() -
+                new Date(a.created_at).getTime(),
+            )
+            .map((project) => ({
+              id: project.id,
+              title: project.title,
+              status: project.status,
+              budget: project.budget,
+              currency: project.currency,
+              deadline: project.deadline,
+            }));
+
+          if (active) {
+            setClient(guestClient as ClientRow);
+            setProjects(guestProjects);
+          }
+        }
+      } catch (err) {
+        if (active) {
+          setClient(null);
+          setError(
+            err instanceof Error ? err.message : "Could not load client.",
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
       }
-
-      setClient(clientData as ClientRow);
-
-      const { data: projectData, error: projectError } = await supabase
-        .from("projects")
-        .select("id, title, status, budget, currency, deadline")
-        .eq("client_id", clientId)
-        .order("created_at", { ascending: false });
-
-      if (projectError) {
-        setError(projectError.message);
-      } else {
-        setProjects((projectData ?? []) as ProjectRow[]);
-      }
-
-      setLoading(false);
     }
 
     void loadClient();
+
+    return () => {
+      active = false;
+    };
   }, [clientId]);
 
-  function updateField(field: keyof ClientRow, value: string) {
+  function updateField(
+    field: keyof ClientRow,
+    value: string,
+  ) {
     setClient((current) =>
       current ? { ...current, [field]: value } : current,
     );
@@ -94,31 +153,72 @@ export default function ClientDetailsPage() {
     event.preventDefault();
     if (!client) return;
 
+    if (client.name.trim().length < 2) {
+      setError("Client name must contain at least 2 characters.");
+      return;
+    }
+
     setSaving(true);
     setError("");
     setSuccess("");
 
-    const { error } = await supabase
-      .from("clients")
-      .update({
-        name: client.name.trim(),
-        company: client.company?.trim() || null,
-        email: client.email?.trim() || null,
-        phone: client.phone?.trim() || null,
-        address: client.address?.trim() || null,
-        website: client.website?.trim() || null,
-        notes: client.notes?.trim() || null,
-      })
-      .eq("id", clientId);
+    try {
+      let isGuest = true;
 
-    setSaving(false);
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
 
-    if (error) {
-      setError(error.message);
-      return;
+        if (authError) throw authError;
+
+        if (user) {
+          isGuest = false;
+
+          const { error: updateError } = await supabase
+            .from("clients")
+            .update({
+              name: client.name.trim(),
+              company: client.company?.trim() || null,
+              email: client.email?.trim() || null,
+              phone: client.phone?.trim() || null,
+              address: client.address?.trim() || null,
+              website: client.website?.trim() || null,
+              notes: client.notes?.trim() || null,
+            })
+            .eq("id", clientId);
+
+          if (updateError) throw updateError;
+        }
+      }
+
+      if (isGuest) {
+        const updatedClient = {
+          ...client,
+          name: client.name.trim(),
+          company: client.company?.trim() || null,
+          email: client.email?.trim() || null,
+          phone: client.phone?.trim() || null,
+          address: client.address?.trim() || null,
+          website: client.website?.trim() || null,
+          notes: client.notes?.trim() || null,
+          updated_at: new Date().toISOString(),
+        } as GuestRecord<"clients">;
+
+        saveGuestRecord("clients", updatedClient);
+        setClient(updatedClient as ClientRow);
+      }
+
+      setSuccess("Client details updated.");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not update this client.",
+      );
+    } finally {
+      setSaving(false);
     }
-
-    setSuccess("Client details updated.");
   }
 
   async function handleDelete() {
@@ -128,18 +228,59 @@ export default function ClientDetailsPage() {
 
     if (!confirmed) return;
 
-    const { error } = await supabase
-      .from("clients")
-      .delete()
-      .eq("id", clientId);
+    setError("");
 
-    if (error) {
-      setError(error.message);
-      return;
+    try {
+      let isGuest = true;
+
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError) throw authError;
+
+        if (user) {
+          isGuest = false;
+
+          const { error: deleteError } = await supabase
+            .from("clients")
+            .delete()
+            .eq("id", clientId);
+
+          if (deleteError) throw deleteError;
+        }
+      }
+
+      if (isGuest) {
+        const linkedProjects = getGuestRecords("projects").some(
+          (project) => project.client_id === clientId,
+        );
+        const linkedInvoices = getGuestRecords("invoices").some(
+          (invoice) => invoice.client_id === clientId,
+        );
+        const linkedProposals = getGuestRecords("proposals").some(
+          (proposal) => proposal.client_id === clientId,
+        );
+
+        if (linkedProjects || linkedInvoices || linkedProposals) {
+          throw new Error(
+            "This client has linked projects, invoices, or proposals. Remove those links before deleting the client.",
+          );
+        }
+
+        deleteGuestRecord("clients", clientId);
+      }
+
+      router.replace("/clients");
+      router.refresh();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not delete this client.",
+      );
     }
-
-    router.replace("/clients");
-    router.refresh();
   }
 
   const inputClass =
@@ -159,7 +300,10 @@ export default function ClientDetailsPage() {
         <p role="alert" className="text-sm text-danger">
           {error || "Client not found."}
         </p>
-        <Link href="/clients" className="text-sm text-primary hover:underline">
+        <Link
+          href="/clients"
+          className="text-sm text-primary hover:underline"
+        >
           Back to clients
         </Link>
       </div>
@@ -186,6 +330,7 @@ export default function ClientDetailsPage() {
         </div>
 
         <button
+          type="button"
           onClick={handleDelete}
           className="inline-flex items-center justify-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-medium text-danger hover:bg-red-50"
         >
@@ -199,85 +344,121 @@ export default function ClientDetailsPage() {
           onSubmit={handleSave}
           className="space-y-5 rounded-xl border border-border bg-white p-6"
         >
-          <h2 className="font-semibold text-text-main">Contact information</h2>
+          <h2 className="font-semibold text-text-main">
+            Contact information
+          </h2>
 
           <div className="grid gap-5 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <label className="mb-2 block text-sm font-medium">Name *</label>
+              <label className="mb-2 block text-sm font-medium">
+                Name *
+              </label>
               <input
                 required
                 value={client.name}
-                onChange={(e) => updateField("name", e.target.value)}
+                onChange={(event) =>
+                  updateField("name", event.target.value)
+                }
                 className={inputClass}
               />
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium">Company</label>
+              <label className="mb-2 block text-sm font-medium">
+                Company
+              </label>
               <input
                 value={client.company ?? ""}
-                onChange={(e) => updateField("company", e.target.value)}
+                onChange={(event) =>
+                  updateField("company", event.target.value)
+                }
                 className={inputClass}
               />
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium">Email</label>
+              <label className="mb-2 block text-sm font-medium">
+                Email
+              </label>
               <input
                 type="email"
                 value={client.email ?? ""}
-                onChange={(e) => updateField("email", e.target.value)}
+                onChange={(event) =>
+                  updateField("email", event.target.value)
+                }
                 className={inputClass}
               />
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium">Phone</label>
+              <label className="mb-2 block text-sm font-medium">
+                Phone
+              </label>
               <input
                 value={client.phone ?? ""}
-                onChange={(e) => updateField("phone", e.target.value)}
+                onChange={(event) =>
+                  updateField("phone", event.target.value)
+                }
                 className={inputClass}
               />
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium">Website</label>
+              <label className="mb-2 block text-sm font-medium">
+                Website
+              </label>
               <input
                 type="url"
                 value={client.website ?? ""}
-                onChange={(e) => updateField("website", e.target.value)}
+                onChange={(event) =>
+                  updateField("website", event.target.value)
+                }
                 className={inputClass}
               />
             </div>
 
             <div className="sm:col-span-2">
-              <label className="mb-2 block text-sm font-medium">Address</label>
+              <label className="mb-2 block text-sm font-medium">
+                Address
+              </label>
               <input
                 value={client.address ?? ""}
-                onChange={(e) => updateField("address", e.target.value)}
+                onChange={(event) =>
+                  updateField("address", event.target.value)
+                }
                 className={inputClass}
               />
             </div>
 
             <div className="sm:col-span-2">
-              <label className="mb-2 block text-sm font-medium">Notes</label>
+              <label className="mb-2 block text-sm font-medium">
+                Notes
+              </label>
               <textarea
                 rows={4}
                 value={client.notes ?? ""}
-                onChange={(e) => updateField("notes", e.target.value)}
+                onChange={(event) =>
+                  updateField("notes", event.target.value)
+                }
                 className={inputClass}
               />
             </div>
           </div>
 
           {error && (
-            <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-danger">
+            <p
+              role="alert"
+              className="rounded-lg bg-red-50 p-3 text-sm text-danger"
+            >
               {error}
             </p>
           )}
 
           {success && (
-            <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-success">
+            <p
+              role="status"
+              className="rounded-lg bg-green-50 p-3 text-sm text-success"
+            >
               {success}
             </p>
           )}
@@ -297,7 +478,9 @@ export default function ClientDetailsPage() {
         <section className="rounded-xl border border-border bg-white p-6">
           <div className="mb-5 flex items-center justify-between">
             <div>
-              <h2 className="font-semibold text-text-main">Project history</h2>
+              <h2 className="font-semibold text-text-main">
+                Project history
+              </h2>
               <p className="mt-1 text-xs text-text-secondary">
                 Projects associated with this client
               </p>
@@ -328,7 +511,10 @@ export default function ClientDetailsPage() {
                         {project.status.replace("_", " ")}
                       </p>
                     </div>
-                    <ExternalLink size={15} className="text-text-secondary" />
+                    <ExternalLink
+                      size={15}
+                      className="text-text-secondary"
+                    />
                   </div>
                   <p className="mt-3 text-sm font-semibold text-text-main">
                     {project.currency}{" "}

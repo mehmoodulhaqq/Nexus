@@ -1,9 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+} from "react";
 import Link from "next/link";
-import { useParams} from "next/navigation";
+import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/browser";
+import {
+  getGuestRecord,
+  getGuestRecords,
+  saveGuestRecord,
+  deleteGuestRecord,
+  type GuestRecord,
+} from "@/lib/guest/database";
+import {
+  createGuestAttachmentUrl,
+  deleteGuestAttachment,
+  getGuestAttachments,
+  saveGuestAttachment,
+  type GuestAttachment,
+} from "@/lib/guest/attachments";
+import { createGuestId } from "@/lib/guest/storage";
 import {
   ArrowLeft,
   Check,
@@ -14,38 +34,42 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import type { Tables } from "@/types/database";
 
-const supabase = createClient();
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
-type Project = {
-  id: string;
-  title: string;
-  description: string | null;
-  category: string | null;
-  status: "active" | "completed" | "on_hold" | "cancelled";
-  progress: number;
-  budget: number;
-  currency: string;
-  start_date: string | null;
-  deadline: string | null;
-  completed_at: string | null;
-  client_id: string | null;
-};
+type Project = Pick<
+  Tables<"projects">,
+  | "id"
+  | "title"
+  | "description"
+  | "category"
+  | "status"
+  | "progress"
+  | "budget"
+  | "currency"
+  | "start_date"
+  | "deadline"
+  | "completed_at"
+  | "client_id"
+  | "created_at"
+  | "updated_at"
+>;
 
-type Client = {
-  id: string;
-  name: string;
-};
+type Client = Pick<Tables<"clients">, "id" | "name">;
 
-type Task = {
-  id: string;
-  title: string;
-  description: string | null;
-  status: "pending" | "in_progress" | "completed";
-  due_date: string | null;
-  position: number;
-};
+type Task = Pick<
+  Tables<"project_tasks">,
+  | "id"
+  | "title"
+  | "description"
+  | "status"
+  | "due_date"
+  | "position"
+  | "completed_at"
+  | "created_at"
+  | "updated_at"
+>;
 
 type Attachment = {
   id: string;
@@ -54,7 +78,15 @@ type Attachment = {
   file_type: string | null;
   file_size: number | null;
   signedUrl?: string;
+  isGuest?: boolean;
 };
+
+function hasSupabaseConfig() {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
 
 export default function ProjectDetailsPage() {
   const params = useParams<{ id: string }>();
@@ -73,79 +105,149 @@ export default function ProjectDetailsPage() {
   const [notice, setNotice] = useState("");
 
   const loadProject = useCallback(async () => {
-    
+    setError("");
 
-    const { data: projectData, error: projectError } = await supabase
-      .from("projects")
-      .select("*")
-      .eq("id", projectId)
-      .single();
+    try {
+      let isRegisteredUser = false;
 
-    if (projectError || !projectData) {
-      setError(projectError?.message || "Project not found.");
-      setLoading(false);
-      return;
-    }
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
 
-    const currentProject = projectData as Project;
-    setProject(currentProject);
+        if (authError) throw authError;
+        isRegisteredUser = Boolean(user);
 
-    if (currentProject.client_id) {
-      const { data: clientData } = await supabase
-        .from("clients")
-        .select("id, name")
-        .eq("id", currentProject.client_id)
-        .maybeSingle();
+        if (user) {
+          const { data: projectData, error: projectError } = await supabase
+            .from("projects")
+            .select("*")
+            .eq("id", projectId)
+            .single();
 
-      setClient(clientData as Client | null);
-    } else {
-      setClient(null);
-    }
+          if (projectError) throw projectError;
+          if (!projectData) throw new Error("Project not found.");
 
-    const { data: taskData, error: taskError } = await supabase
-      .from("project_tasks")
-      .select("id, title, description, status, due_date, position")
-      .eq("project_id", projectId)
-      .order("position", { ascending: true });
+          const currentProject = projectData as Project;
+          setProject(currentProject);
 
-    if (taskError) setError(taskError.message);
-    else setTasks((taskData ?? []) as Task[]);
+          if (currentProject.client_id) {
+            const { data: clientData } = await supabase
+              .from("clients")
+              .select("id, name")
+              .eq("id", currentProject.client_id)
+              .maybeSingle();
 
-    const { data: attachmentData, error: attachmentError } = await supabase
-      .from("project_attachments")
-      .select("id, file_name, file_path, file_type, file_size")
-      .eq("project_id", projectId)
-      .order("created_at", { ascending: false });
+            setClient(clientData as Client | null);
+          } else {
+            setClient(null);
+          }
 
-    if (attachmentError) {
-      setError(attachmentError.message);
-      setAttachments([]);
-    } else {
-      const rows = (attachmentData ?? []) as Attachment[];
+          const { data: taskData, error: taskError } = await supabase
+            .from("project_tasks")
+            .select(
+              "id, title, description, status, due_date, position, completed_at, created_at, updated_at",
+            )
+            .eq("project_id", projectId)
+            .order("position", { ascending: true });
 
-      const withUrls = await Promise.all(
-        rows.map(async (file) => {
-          const { data } = await supabase.storage
-            .from("nexus-files")
-            .createSignedUrl(file.file_path, 60 * 60);
+          if (taskError) throw taskError;
+          setTasks((taskData ?? []) as Task[]);
 
-          return { ...file, signedUrl: data?.signedUrl };
-        }),
+          const { data: attachmentData, error: attachmentError } =
+            await supabase
+              .from("project_attachments")
+              .select("id, file_name, file_path, file_type, file_size")
+              .eq("project_id", projectId)
+              .order("created_at", { ascending: false });
+
+          if (attachmentError) throw attachmentError;
+
+          const supabaseAttachments = await Promise.all(
+            (attachmentData ?? []).map(async (file) => {
+              const { data } = await supabase.storage
+                .from("nexus-files")
+                .createSignedUrl(file.file_path, 60 * 60);
+
+              return {
+                ...file,
+                signedUrl: data?.signedUrl,
+                isGuest: false,
+              } as Attachment;
+            }),
+          );
+
+          setAttachments(supabaseAttachments);
+          return;
+        }
+      }
+
+      // Guest workspace: records are stored in LocalStorage.
+      const guestProject = getGuestRecord("projects", projectId);
+
+      if (!guestProject) {
+        throw new Error("Project not found.");
+      }
+
+      setProject(guestProject as Project);
+
+      const guestClient = guestProject.client_id
+        ? getGuestRecord("clients", guestProject.client_id)
+        : null;
+
+      setClient(
+        guestClient
+          ? { id: guestClient.id, name: guestClient.name }
+          : null,
       );
 
-      setAttachments(withUrls);
-    }
+      const guestTasks = getGuestRecords("project_tasks")
+        .filter((task) => task.project_id === projectId)
+        .sort((a, b) => a.position - b.position);
 
-    setLoading(false);
+      setTasks(guestTasks as Task[]);
+
+      const guestFiles = await getGuestAttachments(projectId);
+
+      const filesWithUrls = await Promise.all(
+        guestFiles.map(async (file) => ({
+          id: file.id,
+          file_name: file.fileName,
+          file_path: file.id,
+          file_type: file.fileType,
+          file_size: file.fileSize,
+          signedUrl: await createGuestAttachmentUrl(file.id) ?? undefined,
+          isGuest: true,
+        })),
+      );
+
+      setAttachments(filesWithUrls);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not load the project.",
+      );
+    } finally {
+      setLoading(false);
+    }
   }, [projectId]);
 
- useEffect(() => {
-  const timeoutId = window.setTimeout(() => {
-    void loadProject();
-  }, 0);
+  useEffect(() => {
+    let active = true;
 
-  return () => window.clearTimeout(timeoutId);
-}, [loadProject]);
+    async function load() {
+      await loadProject();
+
+      if (!active) return;
+    }
+
+    void load();
+
+    return () => {
+      active = false;
+    };
+  }, [loadProject]);
 
   async function updateProject(
     updates: Partial<Pick<Project, "status" | "description" | "deadline">>,
@@ -156,155 +258,336 @@ export default function ProjectDetailsPage() {
     setError("");
     setNotice("");
 
+    const now = new Date().toISOString();
+
     const payload = {
       ...updates,
+      updated_at: now,
       ...(updates.status
         ? {
             completed_at:
-              updates.status === "completed"
-                ? new Date().toISOString()
-                : null,
+              updates.status === "completed" ? now : null,
           }
         : {}),
     };
 
-    const { data, error } = await supabase
-      .from("projects")
-      .update(payload)
-      .eq("id", projectId)
-      .select("*")
-      .single();
+    try {
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
 
-    setSaving(false);
+        if (authError) throw authError;
 
-    if (error) {
-      setError(error.message);
-      return;
+        if (user) {
+          const { data, error: updateError } = await supabase
+            .from("projects")
+            .update(payload)
+            .eq("id", projectId)
+            .select("*")
+            .single();
+
+          if (updateError) throw updateError;
+
+          setProject(data as Project);
+          setNotice("Project updated.");
+          return;
+        }
+      }
+
+      const updatedProject = {
+        ...project,
+        ...payload,
+      } as GuestRecord<"projects">;
+
+      saveGuestRecord("projects", updatedProject);
+      setProject(updatedProject as Project);
+      setNotice("Project updated.");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not update the project.",
+      );
+    } finally {
+      setSaving(false);
     }
-
-    setProject(data as Project);
-    setNotice("Project updated.");
   }
 
   async function addTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!taskTitle.trim()) return;
+    if (!taskTitle.trim() || !project) return;
 
     setError("");
     setNotice("");
 
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-
-    if (authError || !user) {
-      setError("Your session has expired. Please sign in again.");
-      return;
-    }
-
+    const now = new Date().toISOString();
     const nextPosition =
       tasks.length > 0
         ? Math.max(...tasks.map((task) => task.position)) + 1
         : 0;
 
-    const { error } = await supabase.from("project_tasks").insert({
-      user_id: user.id,
-      project_id: projectId,
-      title: taskTitle.trim(),
-      due_date: taskDueDate || null,
-      position: nextPosition,
-    });
+    try {
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
 
-    if (error) {
-      setError(error.message);
-      return;
+        if (authError) throw authError;
+
+        if (user) {
+          const { error: insertError } = await supabase
+            .from("project_tasks")
+            .insert({
+              user_id: user.id,
+              project_id: projectId,
+              title: taskTitle.trim(),
+              due_date: taskDueDate || null,
+              position: nextPosition,
+            });
+
+          if (insertError) throw insertError;
+        } else {
+          const guestTask = {
+            id: createGuestId(),
+            project_id: projectId,
+            title: taskTitle.trim(),
+            description: null,
+            status: "pending",
+            due_date: taskDueDate || null,
+            position: nextPosition,
+            completed_at: null,
+            created_at: now,
+            updated_at: now,
+          } as GuestRecord<"project_tasks">;
+
+          saveGuestRecord("project_tasks", guestTask);
+        }
+      } else {
+        const guestTask = {
+          id: createGuestId(),
+          project_id: projectId,
+          title: taskTitle.trim(),
+          description: null,
+          status: "pending",
+          due_date: taskDueDate || null,
+          position: nextPosition,
+          completed_at: null,
+          created_at: now,
+          updated_at: now,
+        } as GuestRecord<"project_tasks">;
+
+        saveGuestRecord("project_tasks", guestTask);
+      }
+
+      setTaskTitle("");
+      setTaskDueDate("");
+      await loadProject();
+      setNotice("Task added.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add the task.");
     }
-
-    setTaskTitle("");
-    setTaskDueDate("");
-    await loadProject();
-    setNotice("Task added.");
   }
 
   async function updateTaskStatus(task: Task) {
     const nextStatus =
       task.status === "completed" ? "pending" : "completed";
+    const now = new Date().toISOString();
 
-    const { error } = await supabase
-      .from("project_tasks")
-      .update({
-        status: nextStatus,
-        completed_at:
-          nextStatus === "completed" ? new Date().toISOString() : null,
-      })
-      .eq("id", task.id);
+    const updatedTask = {
+      ...task,
+      status: nextStatus,
+      completed_at: nextStatus === "completed" ? now : null,
+      updated_at: now,
+    };
 
-    if (error) {
-      setError(error.message);
-      return;
+    try {
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError) throw authError;
+
+        if (user) {
+          const { error: updateError } = await supabase
+            .from("project_tasks")
+            .update({
+              status: nextStatus,
+              completed_at: updatedTask.completed_at,
+              updated_at: now,
+            })
+            .eq("id", task.id);
+
+          if (updateError) throw updateError;
+        } else {
+          saveGuestRecord(
+            "project_tasks",
+            updatedTask as GuestRecord<"project_tasks">,
+          );
+        }
+      } else {
+        saveGuestRecord(
+          "project_tasks",
+          updatedTask as GuestRecord<"project_tasks">,
+        );
+      }
+
+      const updatedTasks = tasks.map((item) =>
+        item.id === task.id ? updatedTask : item,
+      );
+
+      setTasks(updatedTasks);
+
+      const completedCount = updatedTasks.filter(
+        (item) => item.status === "completed",
+      ).length;
+
+      const progress =
+        updatedTasks.length === 0
+          ? 0
+          : Math.round((completedCount / updatedTasks.length) * 100);
+
+      await updateProject({} as Partial<
+        Pick<Project, "status" | "description" | "deadline">
+      >);
+
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+
+        if (user) {
+          const { error: progressError } = await supabase
+            .from("projects")
+            .update({ progress, updated_at: now })
+            .eq("id", projectId);
+
+          if (progressError) throw progressError;
+        } else {
+          const current = getGuestRecord("projects", projectId);
+          if (current) {
+            saveGuestRecord("projects", {
+              ...current,
+              progress,
+              updated_at: now,
+            });
+          }
+        }
+      } else {
+        const current = getGuestRecord("projects", projectId);
+        if (current) {
+          saveGuestRecord("projects", {
+            ...current,
+            progress,
+            updated_at: now,
+          });
+        }
+      }
+
+      setProject((current) =>
+        current ? { ...current, progress } : current,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not update the task.",
+      );
     }
-
-    const updatedTasks: Task[] = tasks.map((item): Task =>
-  item.id === task.id
-    ? { ...item, status: nextStatus }
-    : item,
-);
-    setTasks(updatedTasks);
-
-    const completedCount = updatedTasks.filter(
-      (item) => item.status === "completed",
-    ).length;
-
-    const progress =
-      updatedTasks.length === 0
-        ? 0
-        : Math.round((completedCount / updatedTasks.length) * 100);
-
-    const { error: progressError } = await supabase
-      .from("projects")
-      .update({ progress })
-      .eq("id", projectId);
-
-    if (progressError) {
-      setError(progressError.message);
-      return;
-    }
-
-    setProject((current) => current ? { ...current, progress } : current);
   }
 
   async function deleteTask(taskId: string) {
-    const confirmed = window.confirm("Delete this task?");
-    if (!confirmed) return;
+    if (!window.confirm("Delete this task?")) return;
 
-    const { error } = await supabase
-      .from("project_tasks")
-      .delete()
-      .eq("id", taskId);
+    try {
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
 
-    if (error) {
-      setError(error.message);
-      return;
+        if (authError) throw authError;
+
+        if (user) {
+          const { error: deleteError } = await supabase
+            .from("project_tasks")
+            .delete()
+            .eq("id", taskId);
+
+          if (deleteError) throw deleteError;
+        } else {
+          deleteGuestRecord("project_tasks", taskId);
+        }
+      } else {
+        deleteGuestRecord("project_tasks", taskId);
+      }
+
+      const updatedTasks = tasks.filter((task) => task.id !== taskId);
+      setTasks(updatedTasks);
+
+      const completedCount = updatedTasks.filter(
+        (task) => task.status === "completed",
+      ).length;
+
+      const progress =
+        updatedTasks.length === 0
+          ? 0
+          : Math.round((completedCount / updatedTasks.length) * 100);
+
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError) throw authError;
+
+        if (user) {
+          const { error: progressError } = await supabase
+            .from("projects")
+            .update({
+              progress,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", projectId);
+
+          if (progressError) throw progressError;
+        } else {
+          const current = getGuestRecord("projects", projectId);
+          if (current) {
+            saveGuestRecord("projects", {
+              ...current,
+              progress,
+              updated_at: new Date().toISOString(),
+            });
+          }
+        }
+      } else {
+        const current = getGuestRecord("projects", projectId);
+        if (current) {
+          saveGuestRecord("projects", {
+            ...current,
+            progress,
+            updated_at: new Date().toISOString(),
+          });
+        }
+      }
+
+      setProject((current) =>
+        current ? { ...current, progress } : current,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not delete the task.",
+      );
     }
-
-    const updatedTasks = tasks.filter((task) => task.id !== taskId);
-    setTasks(updatedTasks);
-
-    const completedCount = updatedTasks.filter(
-      (task) => task.status === "completed",
-    ).length;
-
-    const progress =
-      updatedTasks.length === 0
-        ? 0
-        : Math.round((completedCount / updatedTasks.length) * 100);
-
-    const { error: progressError } = await supabase
-      .from("projects")
-      .update({ progress })
-      .eq("id", projectId);
-
-    if (progressError) setError(progressError.message);
-    else setProject((current) => current ? { ...current, progress } : current);
   }
 
   async function uploadAttachment(file: File) {
@@ -317,110 +600,144 @@ export default function ProjectDetailsPage() {
     setError("");
     setNotice("");
 
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    try {
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
 
-    if (authError || !user) {
-      setError("Your session has expired. Please sign in again.");
+        if (authError) throw authError;
+
+        if (user) {
+          const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+          const filePath = `${user.id}/${projectId}/${crypto.randomUUID()}-${safeName}`;
+
+          const { error: storageError } = await supabase.storage
+            .from("nexus-files")
+            .upload(filePath, file, {
+              contentType: file.type || "application/octet-stream",
+              upsert: false,
+            });
+
+          if (storageError) throw storageError;
+
+          const { error: recordError } = await supabase
+            .from("project_attachments")
+            .insert({
+              user_id: user.id,
+              project_id: projectId,
+              file_name: file.name,
+              file_path: filePath,
+              file_type: file.type || null,
+              file_size: file.size,
+            });
+
+          if (recordError) {
+            await supabase.storage.from("nexus-files").remove([filePath]);
+            throw recordError;
+          }
+        } else {
+          await saveGuestAttachment(file, projectId);
+        }
+      } else {
+        await saveGuestAttachment(file, projectId);
+      }
+
+      setNotice("File uploaded.");
+      await loadProject();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not upload the file.",
+      );
+    } finally {
       setUploading(false);
-      return;
     }
-
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const filePath = `${user.id}/${projectId}/${crypto.randomUUID()}-${safeName}`;
-
-    const { error: storageError } = await supabase.storage
-      .from("nexus-files")
-      .upload(filePath, file, {
-        contentType: file.type || "application/octet-stream",
-        upsert: false,
-      });
-
-    if (storageError) {
-      setError(storageError.message);
-      setUploading(false);
-      return;
-    }
-
-    const { error: recordError } = await supabase
-      .from("project_attachments")
-      .insert({
-        user_id: user.id,
-        project_id: projectId,
-        file_name: file.name,
-        file_path: filePath,
-        file_type: file.type || null,
-        file_size: file.size,
-      });
-
-    if (recordError) {
-      await supabase.storage.from("nexus-files").remove([filePath]);
-      setError(recordError.message);
-      setUploading(false);
-      return;
-    }
-
-    setUploading(false);
-    setNotice("File uploaded.");
-    await loadProject();
   }
 
   async function deleteAttachment(file: Attachment) {
-    const confirmed = window.confirm(`Delete "${file.file_name}"?`);
-    if (!confirmed) return;
+    if (!window.confirm(`Delete "${file.file_name}"?`)) return;
 
     setError("");
-    const { error: storageError } = await supabase.storage
-      .from("nexus-files")
-      .remove([file.file_path]);
 
-    if (storageError) {
-      setError(storageError.message);
-      return;
+    try {
+      if (file.isGuest) {
+        await deleteGuestAttachment(file.id);
+      } else {
+        const supabase = createClient();
+
+        const { error: storageError } = await supabase.storage
+          .from("nexus-files")
+          .remove([file.file_path]);
+
+        if (storageError) throw storageError;
+
+        const { error: recordError } = await supabase
+          .from("project_attachments")
+          .delete()
+          .eq("id", file.id);
+
+        if (recordError) throw recordError;
+      }
+
+      setAttachments((current) =>
+        current.filter((item) => item.id !== file.id),
+      );
+      setNotice("Attachment deleted.");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not delete the attachment.",
+      );
     }
-
-    const { error: recordError } = await supabase
-      .from("project_attachments")
-      .delete()
-      .eq("id", file.id);
-
-    if (recordError) {
-      setError(recordError.message);
-      return;
-    }
-
-    setAttachments((current) =>
-      current.filter((item) => item.id !== file.id),
-    );
   }
 
   const inputClass =
     "w-full rounded-lg border border-border bg-white px-3 py-2.5 text-sm outline-none focus:border-primary";
 
   if (loading) {
-    return <p className="p-10 text-center text-sm text-text-secondary">Loading project...</p>;
+    return (
+      <p className="p-10 text-center text-sm text-text-secondary">
+        Loading project...
+      </p>
+    );
   }
 
   if (!project) {
     return (
       <div className="space-y-4">
-        <p role="alert" className="text-sm text-danger">{error || "Project not found."}</p>
-        <Link href="/projects" className="text-sm text-primary hover:underline">Back to projects</Link>
+        <p role="alert" className="text-sm text-danger">
+          {error || "Project not found."}
+        </p>
+        <Link
+          href="/projects"
+          className="text-sm text-primary hover:underline"
+        >
+          Back to projects
+        </Link>
       </div>
     );
   }
 
-  const completedTasks = tasks.filter((task) => task.status === "completed").length;
+  const completedTasks = tasks.filter(
+    (task) => task.status === "completed",
+  ).length;
 
   return (
     <div className="space-y-7">
       <div>
-        <Link href="/projects" className="mb-3 inline-flex items-center gap-2 text-sm text-text-secondary hover:text-primary">
+        <Link
+          href="/projects"
+          className="mb-3 inline-flex items-center gap-2 text-sm text-text-secondary hover:text-primary"
+        >
           <ArrowLeft size={16} /> Back to projects
         </Link>
 
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
           <div>
-            <h1 className="font-heading text-2xl font-bold text-text-main">{project.title}</h1>
+            <h1 className="font-heading text-2xl font-bold text-text-main">
+              {project.title}
+            </h1>
             <p className="mt-1 text-sm text-text-secondary">
               {client?.name ?? "No client assigned"}
               {project.category ? ` · ${project.category}` : ""}
@@ -430,7 +747,11 @@ export default function ProjectDetailsPage() {
           <select
             value={project.status}
             disabled={saving}
-            onChange={(event) => updateProject({ status: event.target.value as Project["status"] })}
+            onChange={(event) =>
+              updateProject({
+                status: event.target.value as Project["status"],
+              })
+            }
             className="rounded-lg border border-border bg-white px-3 py-2.5 text-sm outline-none focus:border-primary"
           >
             <option value="active">Active</option>
@@ -441,8 +762,23 @@ export default function ProjectDetailsPage() {
         </div>
       </div>
 
-      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-danger">{error}</p>}
-      {notice && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-success">{notice}</p>}
+      {error && (
+        <p
+          role="alert"
+          className="rounded-lg bg-red-50 p-3 text-sm text-danger"
+        >
+          {error}
+        </p>
+      )}
+
+      {notice && (
+        <p
+          role="status"
+          className="rounded-lg bg-green-50 p-3 text-sm text-success"
+        >
+          {notice}
+        </p>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-border bg-white p-5">
@@ -451,17 +787,26 @@ export default function ProjectDetailsPage() {
             {project.currency} {Number(project.budget).toLocaleString()}
           </p>
         </div>
+
         <div className="rounded-xl border border-border bg-white p-5">
           <p className="text-sm text-text-secondary">Task completion</p>
           <p className="mt-2 text-xl font-bold text-text-main">
             {completedTasks}/{tasks.length}
           </p>
         </div>
+
         <div className="rounded-xl border border-border bg-white p-5">
           <p className="text-sm text-text-secondary">Overall progress</p>
-          <p className="mt-2 text-xl font-bold text-text-main">{project.progress}%</p>
+          <p className="mt-2 text-xl font-bold text-text-main">
+            {project.progress}%
+          </p>
           <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#EEEAF8]">
-            <div className="h-full rounded-full bg-primary" style={{ width: `${project.progress}%` }} />
+            <div
+              className="h-full rounded-full bg-primary"
+              style={{
+                width: `${Math.min(100, Math.max(0, project.progress))}%`,
+              }}
+            />
           </div>
         </div>
       </div>
@@ -470,26 +815,39 @@ export default function ProjectDetailsPage() {
         <section className="space-y-5 rounded-xl border border-border bg-white p-6">
           <div>
             <h2 className="font-semibold text-text-main">Project overview</h2>
-            <p className="mt-1 text-xs text-text-secondary">Description, schedule, and project details</p>
+            <p className="mt-1 text-xs text-text-secondary">
+              Description, schedule, and project details
+            </p>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <p className="mb-1 text-xs text-text-secondary">Start date</p>
-              <p className="text-sm text-text-main">{project.start_date || "Not set"}</p>
+              <p className="text-sm text-text-main">
+                {project.start_date || "Not set"}
+              </p>
             </div>
             <div>
               <p className="mb-1 text-xs text-text-secondary">Deadline</p>
-              <p className="text-sm text-text-main">{project.deadline || "Not set"}</p>
+              <p className="text-sm text-text-main">
+                {project.deadline || "Not set"}
+              </p>
             </div>
           </div>
 
           <div>
-            <label className="mb-2 block text-sm font-medium">Description</label>
+            <label className="mb-2 block text-sm font-medium">
+              Description
+            </label>
             <textarea
               rows={6}
               value={project.description ?? ""}
-              onChange={(event) => setProject({ ...project, description: event.target.value })}
+              onChange={(event) =>
+                setProject({
+                  ...project,
+                  description: event.target.value,
+                })
+              }
               className={inputClass}
               placeholder="Describe the project scope and requirements..."
             />
@@ -500,17 +858,24 @@ export default function ProjectDetailsPage() {
             <input
               type="date"
               value={project.deadline ?? ""}
-              onChange={(event) => setProject({ ...project, deadline: event.target.value || null })}
+              onChange={(event) =>
+                setProject({
+                  ...project,
+                  deadline: event.target.value || null,
+                })
+              }
               className={inputClass}
             />
           </div>
 
           <div className="flex justify-end border-t border-border pt-4">
             <button
-              onClick={() => updateProject({
-                description: project.description ?? "",
-                deadline: project.deadline,
-              })}
+              onClick={() =>
+                updateProject({
+                  description: project.description,
+                  deadline: project.deadline,
+                })
+              }
               disabled={saving}
               className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-60"
             >
@@ -522,7 +887,9 @@ export default function ProjectDetailsPage() {
         <section className="space-y-5 rounded-xl border border-border bg-white p-6">
           <div>
             <h2 className="font-semibold text-text-main">Project tasks</h2>
-            <p className="mt-1 text-xs text-text-secondary">Track the work that needs to be completed</p>
+            <p className="mt-1 text-xs text-text-secondary">
+              Track the work that needs to be completed
+            </p>
           </div>
 
           <form onSubmit={addTask} className="space-y-3">
@@ -540,7 +907,10 @@ export default function ProjectDetailsPage() {
                 onChange={(event) => setTaskDueDate(event.target.value)}
                 className={`${inputClass} min-w-0 flex-1`}
               />
-              <button type="submit" className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white hover:bg-primary-hover">
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white hover:bg-primary-hover"
+              >
                 <Plus size={16} /> Add
               </button>
             </div>
@@ -553,10 +923,17 @@ export default function ProjectDetailsPage() {
           ) : (
             <div className="space-y-2">
               {tasks.map((task) => (
-                <div key={task.id} className="flex items-start gap-3 rounded-lg border border-border p-3">
+                <div
+                  key={task.id}
+                  className="flex items-start gap-3 rounded-lg border border-border p-3"
+                >
                   <button
-                    onClick={() => updateTaskStatus(task)}
-                    aria-label={task.status === "completed" ? "Mark task incomplete" : "Complete task"}
+                    onClick={() => void updateTaskStatus(task)}
+                    aria-label={
+                      task.status === "completed"
+                        ? "Mark task incomplete"
+                        : "Complete task"
+                    }
                     className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded border ${
                       task.status === "completed"
                         ? "border-primary bg-primary text-white"
@@ -565,15 +942,29 @@ export default function ProjectDetailsPage() {
                   >
                     <Check size={13} />
                   </button>
+
                   <div className="min-w-0 flex-1">
-                    <p className={`text-sm font-medium ${task.status === "completed" ? "text-text-secondary line-through" : "text-text-main"}`}>
+                    <p
+                      className={`text-sm font-medium ${
+                        task.status === "completed"
+                          ? "text-text-secondary line-through"
+                          : "text-text-main"
+                      }`}
+                    >
                       {task.title}
                     </p>
                     {task.due_date && (
-                      <p className="mt-1 text-xs text-text-secondary">Due {task.due_date}</p>
+                      <p className="mt-1 text-xs text-text-secondary">
+                        Due {task.due_date}
+                      </p>
                     )}
                   </div>
-                  <button onClick={() => deleteTask(task.id)} aria-label="Delete task" className="text-text-secondary hover:text-danger">
+
+                  <button
+                    onClick={() => void deleteTask(task.id)}
+                    aria-label="Delete task"
+                    className="text-text-secondary hover:text-danger"
+                  >
                     <Trash2 size={15} />
                   </button>
                 </div>
@@ -586,8 +977,12 @@ export default function ProjectDetailsPage() {
       <section className="space-y-5 rounded-xl border border-border bg-white p-6">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div>
-            <h2 className="font-semibold text-text-main">Files and attachments</h2>
-            <p className="mt-1 text-xs text-text-secondary">Private project files stored in Supabase Storage</p>
+            <h2 className="font-semibold text-text-main">
+              Files and attachments
+            </h2>
+            <p className="mt-1 text-xs text-text-secondary">
+              Private project files stored securely with your workspace.
+            </p>
           </div>
 
           <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-[#FAF9FD]">
@@ -606,35 +1001,56 @@ export default function ProjectDetailsPage() {
           </label>
         </div>
 
-        <p className="text-xs text-text-secondary">Maximum file size: 10 MB per upload.</p>
+        <p className="text-xs text-text-secondary">
+          Maximum file size: 10 MB per upload.
+        </p>
 
         {attachments.length === 0 ? (
           <div className="rounded-lg bg-[#FAF9FD] p-8 text-center">
             <Paperclip size={24} className="mx-auto text-text-secondary" />
-            <p className="mt-2 text-sm text-text-secondary">No attachments uploaded yet.</p>
+            <p className="mt-2 text-sm text-text-secondary">
+              No attachments uploaded yet.
+            </p>
           </div>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
             {attachments.map((file) => (
-              <div key={file.id} className="flex items-center gap-3 rounded-lg border border-border p-3">
+              <div
+                key={file.id}
+                className="flex items-center gap-3 rounded-lg border border-border p-3"
+              >
                 <div className="rounded-lg bg-[#F0EDFF] p-2 text-primary">
                   <FileText size={18} />
                 </div>
+
                 <div className="min-w-0 flex-1">
                   {file.signedUrl ? (
-                    <a href={file.signedUrl} target="_blank" rel="noreferrer" className="block truncate text-sm font-medium text-text-main hover:text-primary">
+                    <a
+                      href={file.signedUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block truncate text-sm font-medium text-text-main hover:text-primary"
+                    >
                       {file.file_name}
                     </a>
                   ) : (
-                    <p className="truncate text-sm font-medium text-text-main">{file.file_name}</p>
+                    <p className="truncate text-sm font-medium text-text-main">
+                      {file.file_name}
+                    </p>
                   )}
                   <p className="text-xs text-text-secondary">
                     {file.file_size
                       ? `${(file.file_size / 1024 / 1024).toFixed(2)} MB`
                       : "File"}
+                    {file.isGuest ? " · Stored on this device" : ""}
                   </p>
                 </div>
-                <button onClick={() => deleteAttachment(file)} aria-label={`Delete ${file.file_name}`} className="text-text-secondary hover:text-danger">
+
+                <button
+                  onClick={() => void deleteAttachment(file)}
+                  aria-label={`Delete ${file.file_name}`}
+                  className="text-text-secondary hover:text-danger"
+                >
                   <Trash2 size={16} />
                 </button>
               </div>

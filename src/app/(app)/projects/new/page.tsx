@@ -1,19 +1,21 @@
-
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/browser";
+import {
+  createGuestId,
+} from "@/lib/guest/storage";
+import {
+  getGuestRecords,
+  saveGuestRecord,
+  type GuestRecord,
+} from "@/lib/guest/database";
 import { ArrowLeft } from "lucide-react";
+import type { Tables } from "@/types/database";
 
-const supabase = createClient();
-
-type ClientOption = {
-  id: string;
-  name: string;
-  company: string | null;
-};
+type ClientOption = Pick<Tables<"clients">, "id" | "name" | "company">;
 
 type ProjectStatus = "active" | "on_hold" | "completed" | "cancelled";
 
@@ -28,6 +30,13 @@ type ProjectForm = {
   start_date: string;
   deadline: string;
 };
+
+function hasSupabaseConfig() {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
 
 export default function NewProjectPage() {
   const router = useRouter();
@@ -50,22 +59,57 @@ export default function NewProjectPage() {
   });
 
   useEffect(() => {
+    let active = true;
+
     async function loadClients() {
-      const { data, error } = await supabase
-        .from("clients")
-        .select("id, name, company")
-        .order("name");
+      try {
+        if (hasSupabaseConfig()) {
+          const supabase = createClient();
+          const {
+            data: { user },
+            error: authError,
+          } = await supabase.auth.getUser();
 
-      if (error) {
-        setError(error.message);
-      } else {
-        setClients((data ?? []) as ClientOption[]);
+          if (authError) throw authError;
+
+          if (user) {
+            const { data, error: queryError } = await supabase
+              .from("clients")
+              .select("id, name, company")
+              .order("name");
+
+            if (queryError) throw queryError;
+
+            if (active) setClients((data ?? []) as ClientOption[]);
+            return;
+          }
+        }
+
+        const guestClients = getGuestRecords("clients")
+          .map((client) => ({
+            id: client.id,
+            name: client.name,
+            company: client.company,
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+
+        if (active) setClients(guestClients);
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : "Could not load clients.",
+          );
+        }
+      } finally {
+        if (active) setLoadingClients(false);
       }
-
-      setLoadingClients(false);
     }
 
     void loadClients();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   function updateField<K extends keyof ProjectForm>(
@@ -79,7 +123,14 @@ export default function NewProjectPage() {
     event.preventDefault();
     setError("");
 
+    const title = form.title.trim();
     const budget = Number(form.budget);
+    const currency = form.currency.trim().toUpperCase();
+
+    if (!title) {
+      setError("Enter a project title.");
+      return;
+    }
 
     if (!Number.isFinite(budget) || budget < 0) {
       setError("Enter a valid non-negative budget.");
@@ -91,50 +142,80 @@ export default function NewProjectPage() {
       return;
     }
 
-    if (!/^[A-Z]{3}$/.test(form.currency)) {
+    if (!/^[A-Z]{3}$/.test(currency)) {
       setError("Enter a valid three-letter currency code.");
       return;
     }
 
     setSaving(true);
 
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    try {
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
 
-    if (authError || !user) {
-      setError("Your session has expired. Please sign in again.");
-      setSaving(false);
-      return;
-    }
+        if (authError) throw authError;
 
-    const { data, error } = await supabase
-      .from("projects")
-      .insert({
-        user_id: user.id,
-        title: form.title.trim(),
+        if (user) {
+          const { data, error: insertError } = await supabase
+            .from("projects")
+            .insert({
+              user_id: user.id,
+              title,
+              client_id: form.client_id || null,
+              description: form.description.trim() || null,
+              category: form.category.trim() || null,
+              status: form.status,
+              progress: 0,
+              budget,
+              currency,
+              start_date: form.start_date || null,
+              deadline: form.deadline || null,
+            })
+            .select("id")
+            .single();
+
+          if (insertError) throw insertError;
+
+          router.push(`/projects/${data.id}`);
+          router.refresh();
+          return;
+        }
+      }
+
+      const now = new Date().toISOString();
+      const projectId = createGuestId();
+
+      const guestProject = {
+        id: projectId,
+        title,
         client_id: form.client_id || null,
         description: form.description.trim() || null,
         category: form.category.trim() || null,
         status: form.status,
+        progress: 0,
         budget,
-        currency: form.currency,
+        currency,
         start_date: form.start_date || null,
         deadline: form.deadline || null,
-      })
-      .select("id")
-      .single();
+        completed_at: null,
+        created_at: now,
+        updated_at: now,
+      } as GuestRecord<"projects">;
 
-    setSaving(false);
+      saveGuestRecord("projects", guestProject);
 
-    if (error) {
-      setError(error.message);
-      return;
+      router.push(`/projects/${projectId}`);
+      router.refresh();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not create the project.",
+      );
+      setSaving(false);
     }
-
-    router.push(`/projects/${data.id}`);
-    router.refresh();
   }
 
   const inputClass =

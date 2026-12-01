@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, type FormEvent } from "react";
@@ -13,8 +12,19 @@ import {
   Input,
   Textarea,
 } from "@/components/shared-ui";
+import {
+  createGuestId,
+  saveGuestRecord,
+  type GuestRecord,
+} from "@/lib/guest/database";
+import type { Tables } from "@/types/database";
 
-const supabase = createClient();
+function hasSupabaseConfig() {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
 
 export default function NewClientPage() {
   const router = useRouter();
@@ -47,21 +57,50 @@ export default function NewClientPage() {
 
     setSaving(true);
 
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    try {
+      let userId: string | null = null;
 
-    if (authError || !user) {
-      setError("Your session has expired. Please sign in again.");
-      setSaving(false);
-      return;
-    }
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
 
-    const { data, error: insertError } = await supabase
-      .from("clients")
-      .insert({
-        user_id: user.id,
+        if (authError) throw authError;
+
+        userId = user?.id ?? null;
+      }
+
+      const now = new Date().toISOString();
+
+      if (userId) {
+        const supabase = createClient();
+
+        const { data, error: insertError } = await supabase
+          .from("clients")
+          .insert({
+            user_id: userId,
+            name: form.name.trim(),
+            company: form.company.trim() || null,
+            email: form.email.trim() || null,
+            phone: form.phone.trim() || null,
+            website: form.website.trim() || null,
+            address: form.address.trim() || null,
+            notes: form.notes.trim() || null,
+          })
+          .select("id")
+          .single();
+
+        if (insertError) throw insertError;
+
+        router.push(`/clients/${data.id}`);
+        router.refresh();
+        return;
+      }
+
+      const guestClient = {
+        id: createGuestId(),
         name: form.name.trim(),
         company: form.company.trim() || null,
         email: form.email.trim() || null,
@@ -69,19 +108,21 @@ export default function NewClientPage() {
         website: form.website.trim() || null,
         address: form.address.trim() || null,
         notes: form.notes.trim() || null,
-      })
-      .select("id")
-      .single();
+        created_at: now,
+        updated_at: now,
+      } as GuestRecord<"clients">;
 
-    setSaving(false);
+      saveGuestRecord("clients", guestClient);
 
-    if (insertError) {
-      setError(insertError.message);
-      return;
+      router.push(`/clients/${guestClient.id}`);
+      router.refresh();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not create this client.",
+      );
+    } finally {
+      setSaving(false);
     }
-
-    router.push(`/clients/${data.id}`);
-    router.refresh();
   }
 
   return (

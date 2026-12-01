@@ -7,7 +7,7 @@ import { useParams } from "next/navigation";
 import { ArrowLeft, Printer, CheckCircle2 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/browser";
-import type { Json, Tables } from "@/types/database";
+import type { Json } from "@/types/database";
 import { Button, FormField, Input, Select, Textarea } from "@/components/shared-ui";
 import {
   calculateBalanceDue,
@@ -15,18 +15,24 @@ import {
   isInvoiceOverdue,
 } from "@/lib/calculations";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import {
+  getGuestRecord,
+  getGuestRecords,
+  saveGuestRecord,
+  deleteGuestRecord,
+  type GuestRecord,
+} from "@/lib/guest/database";
+import { createGuestId } from "@/lib/guest/storage";
 
-const supabase = createClient();
-
-type InvoiceRow = Tables<"invoices">;
+type InvoiceRow = GuestRecord<"invoices">;
 
 type InvoiceItem = Pick<
-  Tables<"invoice_items">,
+  GuestRecord<"invoice_items">,
   "id" | "description" | "quantity" | "rate" | "amount" | "position"
 >;
 
 type Payment = Pick<
-  Tables<"payments">,
+  GuestRecord<"payments">,
   "id" | "amount" | "payment_date" | "method" | "reference" | "note"
 >;
 
@@ -44,6 +50,13 @@ const paymentMethods = [
   { label: "PayPal", value: "paypal" },
   { label: "Other", value: "other" },
 ];
+
+function hasSupabaseConfig() {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
 
 function getToday() {
   const date = new Date();
@@ -65,6 +78,32 @@ function getSnapshotText(snapshot: Json, key: string): string | null {
 
   const value = snapshot[key];
   return typeof value === "string" && value.trim() ? value : null;
+}
+
+async function loadGuestInvoice(invoiceId: string) {
+  const [invoiceData, allItems, allPayments] = await Promise.all([
+    getGuestRecord("invoices", invoiceId),
+    getGuestRecords("invoice_items"),
+    getGuestRecords("payments"),
+  ]);
+
+  if (!invoiceData) {
+    throw new Error("Invoice not found.");
+  }
+
+  const invoiceItems = allItems
+    .filter((item) => item.invoice_id === invoiceId)
+    .sort((a, b) => a.position - b.position);
+
+  const invoicePayments = allPayments
+    .filter((payment) => payment.invoice_id === invoiceId)
+    .sort((a, b) => b.payment_date.localeCompare(a.payment_date));
+
+  return {
+    invoice: invoiceData,
+    items: invoiceItems,
+    payments: invoicePayments,
+  };
 }
 
 export default function InvoiceDetailsPage() {
@@ -89,47 +128,76 @@ export default function InvoiceDetailsPage() {
   });
 
   const loadInvoice = useCallback(async () => {
-    const [
-      { data: invoiceData, error: invoiceError },
-      { data: itemData, error: itemError },
-      { data: paymentData, error: paymentError },
-    ] = await Promise.all([
-      supabase.from("invoices").select("*").eq("id", invoiceId).single(),
+    try {
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
 
-      supabase
-        .from("invoice_items")
-        .select("id, description, quantity, rate, amount, position")
-        .eq("invoice_id", invoiceId)
-        .order("position"),
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
 
-      supabase
-        .from("payments")
-        .select("id, amount, payment_date, method, reference, note")
-        .eq("invoice_id", invoiceId)
-        .order("payment_date", { ascending: false }),
-    ]);
+        if (authError) throw authError;
 
-    if (invoiceError || !invoiceData) {
-      setError(invoiceError?.message || "Invoice not found.");
-      setLoading(false);
-      return;
-    }
+        if (user) {
+          const [
+            { data: invoiceData, error: invoiceError },
+            { data: itemData, error: itemError },
+            { data: paymentData, error: paymentError },
+          ] = await Promise.all([
+            supabase
+              .from("invoices")
+              .select("*")
+              .eq("id", invoiceId)
+              .single(),
 
-    if (itemError || paymentError) {
+            supabase
+              .from("invoice_items")
+              .select("id, description, quantity, rate, amount, position")
+              .eq("invoice_id", invoiceId)
+              .order("position"),
+
+            supabase
+              .from("payments")
+              .select("id, amount, payment_date, method, reference, note")
+              .eq("invoice_id", invoiceId)
+              .order("payment_date", { ascending: false }),
+          ]);
+
+          if (invoiceError || !invoiceData) {
+            throw new Error(invoiceError?.message || "Invoice not found.");
+          }
+
+          if (itemError || paymentError) {
+            throw new Error(
+              itemError?.message ||
+                paymentError?.message ||
+                "Could not load invoice details.",
+            );
+          }
+
+          setInvoice(invoiceData);
+          setItems(itemData ?? []);
+          setPayments(paymentData ?? []);
+          setError("");
+          return;
+        }
+      }
+
+      const guestData = await loadGuestInvoice(invoiceId);
+
+      setInvoice(guestData.invoice);
+      setItems(guestData.items);
+      setPayments(guestData.payments);
+      setError("");
+    } catch (err) {
       setError(
-        itemError?.message ||
-          paymentError?.message ||
-          "Could not load invoice details.",
+        err instanceof Error ? err.message : "Could not load invoice details.",
       );
+      setInvoice(null);
+    } finally {
       setLoading(false);
-      return;
     }
-
-    setInvoice(invoiceData);
-    setItems(itemData ?? []);
-    setPayments(paymentData ?? []);
-    setError("");
-    setLoading(false);
   }, [invoiceId]);
 
   useEffect(() => {
@@ -137,6 +205,7 @@ export default function InvoiceDetailsPage() {
 
     async function load() {
       await loadInvoice();
+
       if (!active) return;
     }
 
@@ -163,20 +232,48 @@ export default function InvoiceDetailsPage() {
     setError("");
     setSuccess("");
 
-    const { error: updateError } = await supabase
-      .from("invoices")
-      .update({ status: "sent" })
-      .eq("id", invoiceId);
+    try {
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
 
-    setSaving(false);
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
 
-    if (updateError) {
-      setError(updateError.message);
-      return;
+        if (authError) throw authError;
+
+        if (user) {
+          const { error: updateError } = await supabase
+            .from("invoices")
+            .update({ status: "sent" })
+            .eq("id", invoiceId);
+
+          if (updateError) throw updateError;
+        } else {
+          await saveGuestRecord("invoices", {
+            ...invoice,
+            status: "sent",
+            updated_at: new Date().toISOString(),
+          });
+        }
+      } else {
+        await saveGuestRecord("invoices", {
+          ...invoice,
+          status: "sent",
+          updated_at: new Date().toISOString(),
+        });
+      }
+
+      setSuccess("Invoice marked as sent. No email was sent.");
+      await loadInvoice();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not update invoice.",
+      );
+    } finally {
+      setSaving(false);
     }
-
-    setSuccess("Invoice marked as sent. No email was sent.");
-    await loadInvoice();
   }
 
   async function recordPayment(event: FormEvent<HTMLFormElement>) {
@@ -199,18 +296,12 @@ export default function InvoiceDetailsPage() {
       return;
     }
 
-    setSaving(true);
-
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
-      setError("Your session has expired. Please sign in again.");
-      setSaving(false);
+    if (!paymentForm.payment_date) {
+      setError("Please select a payment date.");
       return;
     }
+
+    setSaving(true);
 
     const nextAmountPaid =
       Math.round((amountPaid + amount + Number.EPSILON) * 100) / 100;
@@ -224,53 +315,92 @@ export default function InvoiceDetailsPage() {
           ? "partially_paid"
           : invoice.status;
 
-    const { data: payment, error: paymentError } = await supabase
-      .from("payments")
-      .insert({
-        user_id: user.id,
-        invoice_id: invoiceId,
-        amount,
-        payment_date: paymentForm.payment_date,
-        method: paymentForm.method,
-        reference: paymentForm.reference.trim() || null,
-        note: paymentForm.note.trim() || null,
-      })
-      .select("id")
-      .single();
+    const now = new Date().toISOString();
 
-    if (paymentError || !payment) {
-      setError(paymentError?.message || "Could not record payment.");
+    try {
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError) throw authError;
+
+        if (user) {
+          const { data: payment, error: paymentError } = await supabase
+            .from("payments")
+            .insert({
+              user_id: user.id,
+              invoice_id: invoiceId,
+              amount,
+              payment_date: paymentForm.payment_date,
+              method: paymentForm.method,
+              reference: paymentForm.reference.trim() || null,
+              note: paymentForm.note.trim() || null,
+            })
+            .select("id")
+            .single();
+
+          if (paymentError || !payment) {
+            throw new Error(
+              paymentError?.message || "Could not record payment.",
+            );
+          }
+
+          const { error: updateError } = await supabase
+            .from("invoices")
+            .update({
+              amount_paid: nextAmountPaid,
+              status: nextStatus,
+            })
+            .eq("id", invoiceId);
+
+          if (updateError) {
+            await supabase.from("payments").delete().eq("id", payment.id);
+            throw updateError;
+          }
+        } else {
+          await recordGuestPayment(
+            invoice,
+            invoiceId,
+            amount,
+            nextAmountPaid,
+            nextStatus,
+            paymentForm,
+            now,
+          );
+        }
+      } else {
+        await recordGuestPayment(
+          invoice,
+          invoiceId,
+          amount,
+          nextAmountPaid,
+          nextStatus,
+          paymentForm,
+          now,
+        );
+      }
+
+      setPaymentForm({
+        amount: "",
+        payment_date: getToday(),
+        method: "bank_transfer",
+        reference: "",
+        note: "",
+      });
+
+      setSuccess("Payment recorded successfully.");
+      await loadInvoice();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not record payment.",
+      );
+    } finally {
       setSaving(false);
-      return;
     }
-
-    const { error: updateError } = await supabase
-      .from("invoices")
-      .update({
-        amount_paid: nextAmountPaid,
-        status: nextStatus,
-      })
-      .eq("id", invoiceId);
-
-    if (updateError) {
-      await supabase.from("payments").delete().eq("id", payment.id);
-
-      setError(updateError.message);
-      setSaving(false);
-      return;
-    }
-
-    setPaymentForm({
-      amount: "",
-      payment_date: getToday(),
-      method: "bank_transfer",
-      reference: "",
-      note: "",
-    });
-
-    setSaving(false);
-    setSuccess("Payment recorded successfully.");
-    await loadInvoice();
   }
 
   if (loading) {
@@ -662,10 +792,10 @@ export default function InvoiceDetailsPage() {
               </FormField>
 
               <Button
-  type="submit"
-  loading={saving}
-  className="w-full"
->
+                type="submit"
+                loading={saving}
+                className="w-full"
+              >
                 Record payment
               </Button>
             </form>
@@ -674,4 +804,39 @@ export default function InvoiceDetailsPage() {
       </section>
     </div>
   );
+}
+
+async function recordGuestPayment(
+  invoice: InvoiceRow,
+  invoiceId: string,
+  amount: number,
+  nextAmountPaid: number,
+  nextStatus: InvoiceRow["status"],
+  paymentForm: PaymentForm,
+  now: string,
+) {
+  const payment: GuestRecord<"payments"> = {
+    id: createGuestId(),
+    invoice_id: invoiceId,
+    amount,
+    payment_date: paymentForm.payment_date,
+    method: paymentForm.method,
+    reference: paymentForm.reference.trim() || null,
+    note: paymentForm.note.trim() || null,
+    created_at: now,
+  };
+
+  await saveGuestRecord("payments", payment);
+
+  try {
+    await saveGuestRecord("invoices", {
+      ...invoice,
+      amount_paid: nextAmountPaid,
+      status: nextStatus,
+      updated_at: now,
+    });
+  } catch (error) {
+    await deleteGuestRecord("payments", payment.id);
+    throw error;
+  }
 }

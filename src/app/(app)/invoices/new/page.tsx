@@ -23,8 +23,14 @@ import {
 } from "@/components/record-forms";
 import { calculateInvoiceTotals } from "@/lib/calculations";
 import { formatCurrency } from "@/lib/utils";
-
-const supabase = createClient();
+import {
+  getGuestRecords,
+  saveGuestRecord,
+  deleteGuestRecord,
+  getGuestRecord,
+} from "@/lib/guest/database";
+import { createGuestId } from "@/lib/guest/storage";
+import type { GuestRecord } from "@/lib/guest/database";
 
 type ClientOption = Pick<
   Tables<"clients">,
@@ -51,6 +57,13 @@ type BusinessSettings = Pick<
 >;
 
 type DiscountType = "none" | "fixed" | "percent";
+
+function hasSupabaseConfig() {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
 
 function getToday() {
   const date = new Date();
@@ -82,6 +95,22 @@ function createInvoiceNumber(prefix: string, lastNumber: string | null) {
   return `${prefix}-${year}-${String(nextNumber).padStart(4, "0")}`;
 }
 
+function getNextInvoiceNumber(
+  prefix: string,
+  invoiceNumbers: string[],
+): string {
+  const year = new Date().getFullYear();
+  const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`^${escapedPrefix}-${year}-(\\d+)$`);
+
+  const highestNumber = invoiceNumbers.reduce((highest, number) => {
+    const match = number.match(pattern);
+    return match ? Math.max(highest, Number(match[1])) : highest;
+  }, 0);
+
+  return `${prefix}-${year}-${String(highestNumber + 1).padStart(4, "0")}`;
+}
+
 export default function NewInvoicePage() {
   const router = useRouter();
 
@@ -100,7 +129,9 @@ export default function NewInvoicePage() {
   const [issueDate, setIssueDate] = useState(getToday);
   const [dueDate, setDueDate] = useState(() => addDays(getToday(), 14));
   const [currency, setCurrency] = useState("USD");
-  const [paymentTerms, setPaymentTerms] = useState("Payment due within 14 days.");
+  const [paymentTerms, setPaymentTerms] = useState(
+    "Payment due within 14 days.",
+  );
 
   const [discountType, setDiscountType] = useState<DiscountType>("none");
   const [discountValue, setDiscountValue] = useState(0);
@@ -120,7 +151,59 @@ export default function NewInvoicePage() {
   useEffect(() => {
     let active = true;
 
-    async function loadFormData() {
+    async function loadGuestFormData() {
+      const [clientData, projectData, settingsData, invoiceData] =
+        await Promise.all([
+          getGuestRecords("clients"),
+          getGuestRecords("projects"),
+          getGuestRecords("business_settings"),
+          getGuestRecords("invoices"),
+        ]);
+
+      const settings = settingsData[0] ?? null;
+      const prefix = settings?.invoice_prefix || "INV";
+
+      if (!active) return;
+
+      setClients(
+        [...clientData].sort((a, b) => a.name.localeCompare(b.name)),
+      );
+
+      setProjects(
+        [...projectData].sort((a, b) =>
+          b.created_at.localeCompare(a.created_at),
+        ),
+      );
+
+      setBusiness(settings);
+
+      if (settings?.default_currency) {
+        setCurrency(settings.default_currency);
+      }
+
+      setInvoiceNumber(
+        getNextInvoiceNumber(
+          prefix,
+          invoiceData.map((invoice) => invoice.invoice_number),
+        ),
+      );
+    }
+
+    async function loadRegisteredFormData() {
+      const supabase = createClient();
+
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError) throw authError;
+
+      if (!user) {
+        await loadGuestFormData();
+        return;
+      }
+
       const [
         { data: clientData, error: clientError },
         { data: projectData, error: projectError },
@@ -144,21 +227,18 @@ export default function NewInvoicePage() {
           .maybeSingle(),
       ]);
 
-      if (!active) return;
-
       if (clientError || projectError || settingsError) {
-        setError(
+        throw new Error(
           clientError?.message ||
             projectError?.message ||
             settingsError?.message ||
             "Could not load invoice information.",
         );
-        setLoading(false);
-        return;
       }
 
-      const settings = settingsData;
+      if (!active) return;
 
+      const settings = settingsData;
       setClients(clientData ?? []);
       setProjects(projectData ?? []);
       setBusiness(settings);
@@ -170,25 +250,44 @@ export default function NewInvoicePage() {
       const prefix = settings?.invoice_prefix || "INV";
       const currentYear = new Date().getFullYear();
 
-      const { data: lastInvoice, error: lastInvoiceError } = await supabase
+      const { data: existingInvoices, error: invoiceError } = await supabase
         .from("invoices")
         .select("invoice_number")
-        .like("invoice_number", `${prefix}-${currentYear}-%`)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+        .like("invoice_number", `${prefix}-${currentYear}-%`);
+
+      if (invoiceError) throw invoiceError;
 
       if (!active) return;
 
-      if (lastInvoiceError) {
-        setError(lastInvoiceError.message);
-      } else {
-        setInvoiceNumber(
-          createInvoiceNumber(prefix, lastInvoice?.invoice_number ?? null),
-        );
-      }
+      setInvoiceNumber(
+        getNextInvoiceNumber(
+          prefix,
+          (existingInvoices ?? []).map((invoice) => invoice.invoice_number),
+        ),
+      );
+    }
 
-      setLoading(false);
+    async function loadFormData() {
+      setLoading(true);
+      setError("");
+
+      try {
+        if (hasSupabaseConfig()) {
+          await loadRegisteredFormData();
+        } else {
+          await loadGuestFormData();
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Could not load invoice information.",
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
     }
 
     void loadFormData();
@@ -286,45 +385,35 @@ export default function NewInvoicePage() {
 
     setSaving(true);
 
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    try {
+      const businessSnapshot = {
+        business_name: business?.business_name || "",
+        email: business?.email || null,
+        phone: business?.phone || null,
+        website: business?.website || null,
+        address: business?.address || null,
+        city: business?.city || null,
+        country: business?.country || null,
+        tax_number: business?.tax_number || null,
+      };
 
-    if (authError || !user) {
-      setError("Your session has expired. Please sign in again.");
-      setSaving(false);
-      return;
-    }
+      const clientSnapshot = {
+        name: selectedClient.name,
+        company: selectedClient.company,
+        email: selectedClient.email,
+        phone: selectedClient.phone,
+        address: selectedClient.address,
+        website: selectedClient.website,
+      };
 
-    const businessSnapshot = {
-      business_name: business?.business_name || "",
-      email: business?.email || null,
-      phone: business?.phone || null,
-      website: business?.website || null,
-      address: business?.address || null,
-      city: business?.city || null,
-      country: business?.country || null,
-      tax_number: business?.tax_number || null,
-    };
+      const now = new Date().toISOString();
+      const invoiceId = createGuestId();
 
-    const clientSnapshot = {
-      name: selectedClient.name,
-      company: selectedClient.company,
-      email: selectedClient.email,
-      phone: selectedClient.phone,
-      address: selectedClient.address,
-      website: selectedClient.website,
-    };
-
-    const { data: invoice, error: invoiceError } = await supabase
-      .from("invoices")
-      .insert({
-        user_id: user.id,
+      const invoiceValues = {
         client_id: clientId,
         project_id: projectId || null,
         invoice_number: invoiceNumber.trim(),
-        status: "draft",
+        status: "draft" as const,
         issue_date: issueDate,
         due_date: dueDate,
         currency,
@@ -340,41 +429,102 @@ export default function NewInvoicePage() {
         payment_terms: paymentTerms.trim() || null,
         business_snapshot: businessSnapshot,
         client_snapshot: clientSnapshot,
-      })
-      .select("id")
-      .single();
+      };
 
-    if (invoiceError || !invoice) {
-      setError(invoiceError?.message || "Could not create the invoice.");
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError) throw authError;
+
+        if (user) {
+          const { data: invoice, error: invoiceError } = await supabase
+            .from("invoices")
+            .insert({
+              user_id: user.id,
+              ...invoiceValues,
+            })
+            .select("id")
+            .single();
+
+          if (invoiceError || !invoice) {
+            throw new Error(
+              invoiceError?.message || "Could not create the invoice.",
+            );
+          }
+
+          const invoiceItems = items.map((item, index) => ({
+            user_id: user.id,
+            invoice_id: invoice.id,
+            description: item.description.trim(),
+            quantity: item.quantity,
+            rate: item.rate,
+            amount:
+              Math.round(item.quantity * item.rate * 100) / 100,
+            position: index,
+          }));
+
+          const { error: itemsError } = await supabase
+            .from("invoice_items")
+            .insert(invoiceItems);
+
+          if (itemsError) {
+            await supabase.from("invoices").delete().eq("id", invoice.id);
+            throw new Error(
+              `Invoice items could not be saved. ${itemsError.message}`,
+            );
+          }
+
+          router.push(`/invoices/${invoice.id}`);
+          router.refresh();
+          return;
+        }
+      }
+
+      // Guest workspace: save the invoice and its line items locally.
+      const guestInvoice: GuestRecord<"invoices"> = {
+        id: invoiceId,
+        ...invoiceValues,
+        created_at: now,
+        updated_at: now,
+      };
+
+      const guestItems: GuestRecord<"invoice_items">[] = items.map(
+        (item, index) => ({
+          id: createGuestId(),
+          invoice_id: invoiceId,
+          description: item.description.trim(),
+          quantity: item.quantity,
+          rate: item.rate,
+          amount: Math.round(item.quantity * item.rate * 100) / 100,
+          position: index,
+          created_at: now,
+        }),
+      );
+
+      await saveGuestRecord("invoices", guestInvoice);
+
+      try {
+        for (const item of guestItems) {
+          await saveGuestRecord("invoice_items", item);
+        }
+      } catch (itemsError) {
+        await deleteGuestRecord("invoices", invoiceId);
+        throw itemsError;
+      }
+
+      router.push(`/invoices/${invoiceId}`);
+      router.refresh();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not create the invoice.",
+      );
       setSaving(false);
-      return;
     }
-
-    const invoiceItems = items.map((item, index) => ({
-      user_id: user.id,
-      invoice_id: invoice.id,
-      description: item.description.trim(),
-      quantity: item.quantity,
-      rate: item.rate,
-      amount: Math.round(item.quantity * item.rate * 100) / 100,
-      position: index,
-    }));
-
-    const { error: itemsError } = await supabase
-      .from("invoice_items")
-      .insert(invoiceItems);
-
-    if (itemsError) {
-      await supabase.from("invoices").delete().eq("id", invoice.id);
-
-      setError(itemsError.message);
-      setSaving(false);
-      return;
-    }
-
-    setSaving(false);
-    router.push(`/invoices/${invoice.id}`);
-    router.refresh();
   }
 
   if (loading) {
@@ -445,7 +595,11 @@ export default function NewInvoicePage() {
                 onChange={setProjectId}
               />
 
-              <FormField label="Invoice number" htmlFor="invoice_number" required>
+              <FormField
+                label="Invoice number"
+                htmlFor="invoice_number"
+                required
+              >
                 <Input
                   id="invoice_number"
                   required

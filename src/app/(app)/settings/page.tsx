@@ -16,14 +16,20 @@ import {
 
 import { createClient } from "@/lib/supabase/browser";
 import {
+  readGuestValue,
+  writeGuestValue,
+} from "@/lib/guest/storage";
+import {
+  getGuestRecords,
+  saveGuestRecord,
+} from "@/lib/guest/database";
+import {
   Button,
   FormField,
   Input,
   Select,
   Textarea,
 } from "@/components/shared-ui";
-
-const supabase = createClient();
 
 type ProfileForm = {
   full_name: string;
@@ -69,6 +75,37 @@ const currencyOptions = [
   { value: "INR", label: "INR — Indian Rupee" },
 ];
 
+const GUEST_BUSINESS_ID = "guest-business-settings";
+
+function hasSupabaseConfig() {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
+
+function getGuestBusinessSettings(): BusinessForm {
+  const record = getGuestRecords("business_settings")[0];
+
+  if (!record) {
+    return initialBusiness;
+  }
+
+  return {
+    business_name: record.business_name ?? "",
+    email: record.email ?? "",
+    phone: record.phone ?? "",
+    website: record.website ?? "",
+    address: record.address ?? "",
+    city: record.city ?? "",
+    country: record.country ?? "",
+    tax_number: record.tax_number ?? "",
+    default_currency: record.default_currency ?? "USD",
+    invoice_prefix: record.invoice_prefix ?? "INV",
+    proposal_prefix: record.proposal_prefix ?? "PROP",
+  };
+}
+
 export default function SettingsPage() {
   const router = useRouter();
 
@@ -80,7 +117,7 @@ export default function SettingsPage() {
     useState<BusinessForm>(initialBusiness);
 
   const [email, setEmail] = useState("");
-  const [isAnonymous, setIsAnonymous] = useState(false);
+  const [isGuest, setIsGuest] = useState(true);
 
   const [loading, setLoading] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -98,50 +135,86 @@ export default function SettingsPage() {
       setLoading(true);
       setError("");
 
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
+      try {
+        // No Supabase configuration means this is a local guest workspace.
+        if (!hasSupabaseConfig()) {
+          const guestProfile = readGuestValue<ProfileForm>(
+            "profile",
+            { full_name: "" },
+          );
 
-      if (!active) return;
+          if (!active) return;
 
-      if (authError || !user) {
-        setError("Your session could not be verified. Please try again.");
-        setLoading(false);
-        return;
-      }
+          setIsGuest(true);
+          setProfile(guestProfile);
+          setBusiness(getGuestBusinessSettings());
+          setEmail("");
+          setLoading(false);
+          return;
+        }
 
-      setEmail(user.email || "");
-      setIsAnonymous(user.is_anonymous);
+        const supabase = createClient();
 
-      const [
-        { data: profileData, error: profileError },
-        { data: businessData, error: businessError },
-      ] = await Promise.all([
-        supabase
-          .from("profiles")
-          .select("full_name")
-          .eq("id", user.id)
-          .maybeSingle(),
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
 
-        supabase
-          .from("business_settings")
-          .select(
-            "business_name, email, phone, website, address, city, country, tax_number, default_currency, invoice_prefix, proposal_prefix",
-          )
-          .eq("user_id", user.id)
-          .maybeSingle(),
-      ]);
+        if (!active) return;
 
-      if (!active) return;
+        if (authError) {
+          throw new Error(
+            "Your session could not be verified. Please try again.",
+          );
+        }
 
-      if (profileError || businessError) {
-        setError(
-          profileError?.message ||
-            businessError?.message ||
-            "Could not load settings.",
-        );
-      } else {
+        // No authenticated user means a guest workspace.
+        if (!user) {
+          const guestProfile = readGuestValue<ProfileForm>(
+            "profile",
+            { full_name: "" },
+          );
+
+          setIsGuest(true);
+          setProfile(guestProfile);
+          setBusiness(getGuestBusinessSettings());
+          setEmail("");
+          setLoading(false);
+          return;
+        }
+
+        setIsGuest(false);
+        setEmail(user.email ?? "");
+
+        const [
+          { data: profileData, error: profileError },
+          { data: businessData, error: businessError },
+        ] = await Promise.all([
+          supabase
+            .from("profiles")
+            .select("full_name")
+            .eq("id", user.id)
+            .maybeSingle(),
+
+          supabase
+            .from("business_settings")
+            .select(
+              "business_name, email, phone, website, address, city, country, tax_number, default_currency, invoice_prefix, proposal_prefix",
+            )
+            .eq("user_id", user.id)
+            .maybeSingle(),
+        ]);
+
+        if (!active) return;
+
+        if (profileError || businessError) {
+          throw new Error(
+            profileError?.message ||
+              businessError?.message ||
+              "Could not load settings.",
+          );
+        }
+
         setProfile({
           full_name:
             profileData?.full_name ||
@@ -162,9 +235,18 @@ export default function SettingsPage() {
           invoice_prefix: businessData?.invoice_prefix ?? "INV",
           proposal_prefix: businessData?.proposal_prefix ?? "PROP",
         });
-      }
 
-      setLoading(false);
+        setLoading(false);
+      } catch (err) {
+        if (!active) return;
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Could not load settings.",
+        );
+        setLoading(false);
+      }
     }
 
     void loadSettings();
@@ -189,56 +271,74 @@ export default function SettingsPage() {
     setProfileMessage("");
     setError("");
 
-    if (profile.full_name.trim().length < 2) {
+    const fullName = profile.full_name.trim();
+
+    if (fullName.length < 2) {
       setError("Your name must contain at least 2 characters.");
       return;
     }
 
     setSavingProfile(true);
 
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    try {
+      if (isGuest) {
+        writeGuestValue<ProfileForm>("profile", {
+          full_name: fullName,
+        });
+      } else {
+        const supabase = createClient();
 
-    if (authError || !user) {
-      setError("Your session has expired. Please try again.");
-      setSavingProfile(false);
-      return;
-    }
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
 
-    const [{ error: profileError }, { error: authUpdateError }] =
-      await Promise.all([
-        supabase
-          .from("profiles")
-          .upsert(
-            {
-              id: user.id,
-              full_name: profile.full_name.trim(),
-            },
-            { onConflict: "id" },
-          ),
+        if (authError || !user) {
+          throw new Error(
+            "Your session has expired. Please sign in again.",
+          );
+        }
 
-        supabase.auth.updateUser({
-          data: {
-            full_name: profile.full_name.trim(),
-          },
-        }),
-      ]);
+        const [{ error: profileError }, { error: authUpdateError }] =
+          await Promise.all([
+            supabase
+              .from("profiles")
+              .upsert(
+                {
+                  id: user.id,
+                  full_name: fullName,
+                },
+                { onConflict: "id" },
+              ),
 
-    setSavingProfile(false);
+            supabase.auth.updateUser({
+              data: {
+                full_name: fullName,
+              },
+            }),
+          ]);
 
-    if (profileError || authUpdateError) {
+        if (profileError || authUpdateError) {
+          throw new Error(
+            profileError?.message ||
+              authUpdateError?.message ||
+              "Could not save your profile.",
+          );
+        }
+      }
+
+      setProfile({ full_name: fullName });
+      setProfileMessage("Profile updated successfully.");
+      router.refresh();
+    } catch (err) {
       setError(
-        profileError?.message ||
-          authUpdateError?.message ||
-          "Could not save your profile.",
+        err instanceof Error
+          ? err.message
+          : "Could not save your profile.",
       );
-      return;
+    } finally {
+      setSavingProfile(false);
     }
-
-    setProfileMessage("Profile updated successfully.");
-    router.refresh();
   }
 
   async function saveBusiness(event: FormEvent<HTMLFormElement>) {
@@ -269,66 +369,109 @@ export default function SettingsPage() {
 
     setSavingBusiness(true);
 
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    try {
+      const values = {
+        business_name: business.business_name.trim(),
+        email: business.email.trim() || null,
+        phone: business.phone.trim() || null,
+        website: business.website.trim() || null,
+        address: business.address.trim() || null,
+        city: business.city.trim() || null,
+        country: business.country.trim() || null,
+        tax_number: business.tax_number.trim() || null,
+        default_currency: business.default_currency,
+        invoice_prefix: business.invoice_prefix.trim().toUpperCase(),
+        proposal_prefix: business.proposal_prefix.trim().toUpperCase(),
+      };
 
-    if (authError || !user) {
-      setError("Your session has expired. Please try again.");
-      setSavingBusiness(false);
-      return;
-    }
+      if (isGuest) {
+        const existing = getGuestRecords("business_settings")[0];
+        const now = new Date().toISOString();
 
-    const { error: saveError } = await supabase
-      .from("business_settings")
-      .upsert(
-        {
-          user_id: user.id,
-          business_name: business.business_name.trim(),
-          email: business.email.trim() || null,
-          phone: business.phone.trim() || null,
-          website: business.website.trim() || null,
-          address: business.address.trim() || null,
-          city: business.city.trim() || null,
-          country: business.country.trim() || null,
-          tax_number: business.tax_number.trim() || null,
-          default_currency: business.default_currency,
-          invoice_prefix: business.invoice_prefix.trim().toUpperCase(),
-          proposal_prefix: business.proposal_prefix.trim().toUpperCase(),
-        },
-        { onConflict: "user_id" },
+        saveGuestRecord("business_settings", {
+          id: existing?.id ?? GUEST_BUSINESS_ID,
+          ...values,
+          created_at: existing?.created_at ?? now,
+          updated_at: now,
+        });
+      } else {
+        const supabase = createClient();
+
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError || !user) {
+          throw new Error(
+            "Your session has expired. Please sign in again.",
+          );
+        }
+
+        const { error: saveError } = await supabase
+          .from("business_settings")
+          .upsert(
+            {
+              user_id: user.id,
+              ...values,
+            },
+            { onConflict: "user_id" },
+          );
+
+        if (saveError) {
+          throw new Error(saveError.message);
+        }
+      }
+
+      setBusiness({
+        ...business,
+        ...values,
+        email: values.email ?? "",
+        phone: values.phone ?? "",
+        website: values.website ?? "",
+        address: values.address ?? "",
+        city: values.city ?? "",
+        country: values.country ?? "",
+        tax_number: values.tax_number ?? "",
+      });
+
+      setBusinessMessage("Business settings saved successfully.");
+      router.refresh();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not save business settings.",
       );
-
-    setSavingBusiness(false);
-
-    if (saveError) {
-      setError(saveError.message);
-      return;
+    } finally {
+      setSavingBusiness(false);
     }
-
-    setBusinessMessage("Business settings saved successfully.");
-    router.refresh();
   }
 
   async function handleSignOut() {
-    // Never silently sign out a guest. Their workspace belongs
-    // to their anonymous user ID and must be preserved.
-    if (isAnonymous) return;
+    if (isGuest) return;
 
     setSigningOut(true);
     setError("");
 
-    const { error: signOutError } = await supabase.auth.signOut();
+    try {
+      const supabase = createClient();
+      const { error: signOutError } = await supabase.auth.signOut();
 
-    if (signOutError) {
-      setError(signOutError.message);
+      if (signOutError) {
+        throw new Error(signOutError.message);
+      }
+
+      router.replace("/");
+      router.refresh();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not sign out.",
+      );
       setSigningOut(false);
-      return;
     }
-
-    router.replace("/");
-    router.refresh();
   }
 
   if (loading) {
@@ -376,26 +519,26 @@ export default function SettingsPage() {
 
               <span
                 className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                  isAnonymous
+                  isGuest
                     ? "bg-amber-50 text-amber-700"
                     : "bg-green-50 text-green-700"
                 }`}
               >
-                {isAnonymous ? "Guest workspace" : "Registered account"}
+                {isGuest ? "Guest workspace" : "Registered account"}
               </span>
             </div>
 
-            {isAnonymous ? (
+            {isGuest ? (
               <>
                 <p className="mt-2 text-sm leading-6 text-text-secondary">
-                  You are currently using Nexus as a guest. You can use
-                  your workspace without registering.
+                  You are currently using Nexus as a guest. Your workspace
+                  is saved in this browser on this device.
                 </p>
 
                 <p className="mt-2 text-sm leading-6 text-text-secondary">
-                  Create an account when you are ready to associate your
-                  workspace with an email address and access it again
-                  after signing in.
+                  Create an account when you are ready to preserve your
+                  workspace with your account and access it from other
+                  devices. Clearing browser storage can remove guest data.
                 </p>
 
                 <div className="mt-4 flex flex-wrap gap-3">
@@ -468,7 +611,7 @@ export default function SettingsPage() {
               id="account_email"
               value={
                 email ||
-                (isAnonymous ? "Guest account — no email linked" : "")
+                (isGuest ? "Guest workspace — no email linked" : "")
               }
               disabled
               type="text"
@@ -677,7 +820,7 @@ export default function SettingsPage() {
       </section>
 
       {/* Registered account sign-out */}
-      {!isAnonymous && (
+      {!isGuest && (
         <section className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-white p-5 sm:flex-row sm:items-center">
           <div>
             <h2 className="font-semibold text-text-main">
