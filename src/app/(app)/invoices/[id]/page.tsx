@@ -7,6 +7,7 @@ import { useParams } from "next/navigation";
 import { ArrowLeft, Printer, CheckCircle2, Pencil, Trash2 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/browser";
+import { isMissingAuthSession } from "@/lib/supabase/auth-errors";
 import type { Json } from "@/types/database";
 import { Button, FormField, Input, Select, Textarea } from "@/components/shared-ui";
 import {
@@ -153,7 +154,7 @@ export default function InvoiceDetailsPage() {
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
 
         if (user) {
           const [
@@ -257,7 +258,7 @@ export default function InvoiceDetailsPage() {
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
 
         if (user) {
           const { error: updateError } = await supabase
@@ -348,7 +349,7 @@ export default function InvoiceDetailsPage() {
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
 
         if (user) {
           const { data: payment, error: paymentError } = await supabase
@@ -494,7 +495,7 @@ export default function InvoiceDetailsPage() {
       if (hasSupabaseConfig()) {
         const supabase = createClient();
         const { data: { user }, error: authError } = await supabase.auth.getUser();
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
 
         if (user) {
           const { error: paymentError } = await supabase
@@ -580,7 +581,7 @@ export default function InvoiceDetailsPage() {
       if (hasSupabaseConfig()) {
         const supabase = createClient();
         const { data: { user }, error: authError } = await supabase.auth.getUser();
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
 
         if (user) {
           const { error: deleteError } = await supabase

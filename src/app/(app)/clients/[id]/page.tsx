@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/browser";
+import { isMissingAuthSession } from "@/lib/supabase/auth-errors";
 import { recordWorkspaceActivity } from "@/lib/activity";
 import {
   getGuestRecords,
@@ -64,7 +65,7 @@ export default function ClientDetailsPage() {
             error: authError,
           } = await supabase.auth.getUser();
 
-          if (authError) throw authError;
+          if (authError && !isMissingAuthSession(authError)) throw authError;
 
           if (user) {
             isGuest = false;
@@ -173,7 +174,7 @@ export default function ClientDetailsPage() {
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
 
         if (user) {
           isGuest = false;
@@ -247,7 +248,7 @@ export default function ClientDetailsPage() {
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
 
         if (user) {
           isGuest = false;

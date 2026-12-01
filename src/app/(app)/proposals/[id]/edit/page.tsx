@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/browser";
+import { isMissingAuthSession } from "@/lib/supabase/auth-errors";
 import { getGuestRecord, saveGuestRecord, type GuestRecord } from "@/lib/guest/database";
 import { recordWorkspaceActivity } from "@/lib/activity";
 import { Button, FormField, Input, Textarea } from "@/components/shared-ui";
@@ -41,7 +42,7 @@ export default function EditProposalPage() {
         if (configured()) {
           const supabase = createClient();
           const { data: { user }, error: authError } = await supabase.auth.getUser();
-          if (authError) throw new Error(authError.message);
+          if (authError && !isMissingAuthSession(authError)) throw new Error(authError.message);
           if (user) {
             // Registered workspaces never fall back to browser guest data.
             const { data, error: queryError } = await supabase.from("proposals").select("*").eq("id", id).single();
@@ -76,7 +77,7 @@ export default function EditProposalPage() {
       if (configured()) {
         const supabase = createClient();
         const { data: { user }, error: authError } = await supabase.auth.getUser();
-        if (authError) throw new Error(authError.message);
+        if (authError && !isMissingAuthSession(authError)) throw new Error(authError.message);
         if (user) {
           const { data, error: updateError } = await supabase.from("proposals").update(patch).eq("id", id).select("id").maybeSingle();
           if (updateError) throw new Error(updateError.message);

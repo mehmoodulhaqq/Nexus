@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/browser";
+import { isMissingAuthSession } from "@/lib/supabase/auth-errors";
 import { getGuestRecord, getGuestRecords, replaceGuestRecords, saveGuestRecord, type GuestRecord } from "@/lib/guest/database";
 import { recordWorkspaceActivity } from "@/lib/activity";
 import { calculateInvoiceTotals, calculatePaymentStatus } from "@/lib/calculations";
@@ -42,7 +43,7 @@ export default function EditInvoicePage() {
       if (hasSupabaseConfig()) {
         const supabase = createClient();
         const { data: { user }, error: authError } = await supabase.auth.getUser();
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
         if (user) {
           const [{ data: invoiceData, error: invoiceError }, { data: itemData, error: itemError }] = await Promise.all([
             supabase.from("invoices").select("*").eq("id", id).single(),
@@ -153,7 +154,7 @@ export default function EditInvoicePage() {
       if (hasSupabaseConfig()) {
         const supabase = createClient();
         const { data: { user }, error: authError } = await supabase.auth.getUser();
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
         if (user) {
           const { error: invoiceError } = await supabase.from("invoices").update({
             issue_date: updatedInvoice.issue_date,

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/browser";
+import { isMissingAuthSession } from "@/lib/supabase/auth-errors";
 import { recordWorkspaceActivity } from "@/lib/activity";
 import { getGuestRecords, deleteGuestRecord } from "@/lib/guest/database";
 import type { Tables } from "@/types/database";
@@ -43,7 +44,7 @@ export default function ClientsPage() {
             error: authError,
           } = await supabase.auth.getUser();
 
-          if (authError) {
+          if (authError && !isMissingAuthSession(authError)) {
             throw new Error(authError.message);
           }
 
@@ -119,7 +120,7 @@ export default function ClientsPage() {
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
 
         if (user) {
           isGuest = false;

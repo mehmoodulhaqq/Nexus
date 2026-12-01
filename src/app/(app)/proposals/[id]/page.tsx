@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/browser";
+import { isMissingAuthSession } from "@/lib/supabase/auth-errors";
 import { recordWorkspaceActivity } from "@/lib/activity";
 import {
   getGuestRecords,
@@ -99,6 +100,7 @@ export default function ProposalDetailsPage() {
             error: authError,
           } = await supabase.auth.getUser();
 
+          if (authError && !isMissingAuthSession(authError)) throw authError;
           if (authError || !user) {
             useGuestStorage = true;
           } else {
@@ -189,6 +191,7 @@ export default function ProposalDetailsPage() {
           error: authError,
         } = await supabase.auth.getUser();
 
+        if (authError && !isMissingAuthSession(authError)) throw authError;
         if (authError || !user) {
           useGuestStorage = true;
         } else {
@@ -298,6 +301,7 @@ export default function ProposalDetailsPage() {
           error: authError,
         } = await supabase.auth.getUser();
 
+        if (authError && !isMissingAuthSession(authError)) throw authError;
         if (authError || !user) {
           useGuestStorage = true;
         } else {

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/browser";
+import { isMissingAuthSession } from "@/lib/supabase/auth-errors";
 import { getGuestRecords } from "@/lib/guest/database";
 import type { Tables } from "@/types/database";
 import { Plus, Search, FolderKanban } from "lucide-react";
@@ -52,7 +53,7 @@ export default function ProjectsPage() {
             error: authError,
           } = await supabase.auth.getUser();
 
-          if (authError) throw authError;
+          if (authError && !isMissingAuthSession(authError)) throw authError;
 
           if (user) {
             const { data, error: queryError } = await supabase

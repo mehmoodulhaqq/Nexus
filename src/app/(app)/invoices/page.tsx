@@ -12,6 +12,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/browser";
+import { isMissingAuthSession } from "@/lib/supabase/auth-errors";
 import { getGuestRecords } from "@/lib/guest/database";
 import type { Tables } from "@/types/database";
 
@@ -162,7 +163,7 @@ async function loadRegisteredInvoices(): Promise<Invoice[]> {
     error: authError,
   } = await supabase.auth.getUser();
 
-  if (authError) throw authError;
+  if (authError && !isMissingAuthSession(authError)) throw authError;
 
   if (!user) {
     return loadGuestInvoices();

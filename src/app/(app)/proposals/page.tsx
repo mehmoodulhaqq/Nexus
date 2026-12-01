@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Plus, Search, FileText, ArrowUpRight } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/browser";
+import { isMissingAuthSession } from "@/lib/supabase/auth-errors";
 import { getGuestRecords } from "@/lib/guest/database";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { StatusBadge } from "@/components/shared-ui";
@@ -60,6 +61,7 @@ export default function ProposalsPage() {
             error: authError,
           } = await supabase.auth.getUser();
 
+          if (authError && !isMissingAuthSession(authError)) throw authError;
           if (authError || !user) {
             useGuestStorage = true;
           } else {

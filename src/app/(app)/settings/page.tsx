@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/browser";
+import { isMissingAuthSession } from "@/lib/supabase/auth-errors";
 import {
   readGuestValue,
   writeGuestValue,
@@ -162,7 +163,7 @@ export default function SettingsPage() {
 
         if (!active) return;
 
-        if (authError) {
+        if (authError && !isMissingAuthSession(authError)) {
           throw new Error(
             "Your session could not be verified. Please try again.",
           );

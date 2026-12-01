@@ -9,6 +9,7 @@ import {
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/browser";
+import { isMissingAuthSession } from "@/lib/supabase/auth-errors";
 import {
   getGuestRecord,
   getGuestRecords,
@@ -121,7 +122,7 @@ export default function ProjectDetailsPage() {
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
         if (user) {
           const { data: projectData, error: projectError } = await supabase
             .from("projects")
@@ -281,7 +282,7 @@ export default function ProjectDetailsPage() {
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
 
         if (user) {
           const { data, error: updateError } = await supabase
@@ -336,7 +337,7 @@ export default function ProjectDetailsPage() {
     if (hasSupabaseConfig()) {
       const supabase = createClient();
       const { data: { user }, error: authError } = await supabase.auth.getUser();
-      if (authError) throw authError;
+      if (authError && !isMissingAuthSession(authError)) throw authError;
 
       if (user) {
         const { error } = await supabase
@@ -386,7 +387,7 @@ export default function ProjectDetailsPage() {
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
 
         if (user) {
           const { error: insertError } = await supabase
@@ -466,7 +467,7 @@ export default function ProjectDetailsPage() {
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
 
         if (user) {
           const { error: updateError } = await supabase
@@ -527,7 +528,7 @@ export default function ProjectDetailsPage() {
       if (hasSupabaseConfig()) {
         const supabase = createClient();
         const { data: { user }, error: authError } = await supabase.auth.getUser();
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
 
         if (user) {
           const { error: updateError } = await supabase
@@ -574,7 +575,7 @@ export default function ProjectDetailsPage() {
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
 
         if (user) {
           const { error: deleteError } = await supabase
@@ -611,7 +612,7 @@ export default function ProjectDetailsPage() {
       if (hasSupabaseConfig()) {
         const supabase = createClient();
         const { data: { user }, error: authError } = await supabase.auth.getUser();
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
 
         if (user) {
           const { data: files, error: filesError } = await supabase
@@ -694,7 +695,7 @@ export default function ProjectDetailsPage() {
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError) throw authError;
+        if (authError && !isMissingAuthSession(authError)) throw authError;
 
         if (user) {
           const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
