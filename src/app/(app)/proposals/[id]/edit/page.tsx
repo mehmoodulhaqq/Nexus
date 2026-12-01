@@ -40,14 +40,19 @@ export default function EditProposalPage() {
         let row: Proposal | Row | null = null;
         if (configured()) {
           const supabase = createClient();
-          const { data: { user } } = await supabase.auth.getUser();
+          const { data: { user }, error: authError } = await supabase.auth.getUser();
+          if (authError) throw new Error(authError.message);
           if (user) {
+            // Registered workspaces never fall back to browser guest data.
             const { data, error: queryError } = await supabase.from("proposals").select("*").eq("id", id).single();
-            if (queryError) throw new Error(queryError.message);
+            if (queryError || !data) throw new Error("Proposal not found.");
             row = data;
+          } else {
+            row = getGuestRecord("proposals", id);
           }
+        } else {
+          row = getGuestRecord("proposals", id);
         }
-        row ??= getGuestRecord("proposals", id);
         if (!row) throw new Error("Proposal not found.");
         if (!active) return;
         setProposal(row as Proposal); setTitle(row.title); setOverview(row.overview); setRequirements(row.requirements ?? ""); setScope(row.scope);
@@ -69,8 +74,15 @@ export default function EditProposalPage() {
     try {
       let saved = false;
       if (configured()) {
-        const supabase = createClient(); const { data: { user } } = await supabase.auth.getUser();
-        if (user) { const { error: updateError } = await supabase.from("proposals").update(patch).eq("id", id); if (updateError) throw new Error(updateError.message); saved = true; }
+        const supabase = createClient();
+        const { data: { user }, error: authError } = await supabase.auth.getUser();
+        if (authError) throw new Error(authError.message);
+        if (user) {
+          const { data, error: updateError } = await supabase.from("proposals").update(patch).eq("id", id).select("id").maybeSingle();
+          if (updateError) throw new Error(updateError.message);
+          if (!data) throw new Error("Proposal not found in this account.");
+          saved = true;
+        }
       }
       if (!saved) saveGuestRecord("proposals", { ...proposal, ...patch });
       void recordWorkspaceActivity({ entity_type: "proposal", entity_id: id, action: "updated", description: `Updated proposal ${proposal.proposal_number}` });

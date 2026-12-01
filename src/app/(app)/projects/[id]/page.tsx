@@ -638,13 +638,14 @@ export default function ProjectDetailsPage() {
       }
 
       if (!deletedFromSupabase) {
-        const guestAttachments = getGuestRecords("project_attachments")
-          .filter((attachment) => attachment.project_id === projectId);
+        const guestAttachments = await getGuestAttachments(projectId);
         for (const attachment of guestAttachments) {
-          await deleteGuestAttachment(attachment.file_path);
+          await deleteGuestAttachment(attachment.id);
         }
-        for (const attachment of guestAttachments) {
-          deleteGuestRecord("project_attachments", attachment.id);
+        for (const attachment of getGuestRecords("project_attachments")) {
+          if (attachment.project_id === projectId) {
+            deleteGuestRecord("project_attachments", attachment.id);
+          }
         }
         for (const task of getGuestRecords("project_tasks")) {
           if (task.project_id === projectId) deleteGuestRecord("project_tasks", task.id);

@@ -120,6 +120,8 @@ async function uploadGuestAttachments(
       );
     }
 
+    // Keep the local blob until its Storage object and metadata both exist.
+    await deleteGuestAttachment(attachment.file_path);
     uploadedCount++;
   }
 
@@ -230,17 +232,51 @@ export async function migrateGuestWorkspace(
   }
 
   // Upload files and create their Supabase attachment records.
-  const attachmentRecords = guestDatabase
+  const localAttachments = await getGuestAttachments();
+  const legacyAttachmentRows = guestDatabase
     .project_attachments as unknown as Array<{
-      id: string;
-      project_id: string;
-      file_name: string;
-      file_path: string;
-      file_type: string | null;
-      file_size: number | null;
-      created_at: string;
-      user_id?: string;
-    }>;
+    id: string;
+    project_id: string;
+    file_path: string;
+  }>;
+  const attachmentRecords = localAttachments.map((attachment) => {
+    const legacyRow = legacyAttachmentRows.find(
+      (record) =>
+        record.file_path === attachment.id ||
+        record.id === attachment.id,
+    );
+    const projectId = attachment.projectId ?? legacyRow?.project_id;
+
+    if (!projectId) {
+      throw new Error(
+        `The file "${attachment.fileName}" is not linked to a project and could not be migrated. Move it into a project and try again.`,
+      );
+    }
+
+    return {
+      id: legacyRow?.id ?? attachment.id,
+      project_id: projectId,
+      file_name: attachment.fileName,
+      file_path: attachment.id,
+      file_type: attachment.fileType,
+      file_size: attachment.fileSize,
+      created_at: attachment.createdAt,
+    };
+  });
+
+  for (const legacyRow of legacyAttachmentRows) {
+    if (
+      !localAttachments.some(
+        (attachment) =>
+          attachment.id === legacyRow.file_path ||
+          attachment.id === legacyRow.id,
+      )
+    ) {
+      throw new Error(
+        "A guest attachment record has no matching local file. Your guest workspace was kept; check browser storage and try again.",
+      );
+    }
+  }
 
   migratedAttachments = await uploadGuestAttachments(
     supabase,
@@ -250,13 +286,8 @@ export async function migrateGuestWorkspace(
 
   migratedRecords += attachmentRecords.length;
 
-  // Remove guest data only after every migration step succeeds.
-  const remainingAttachments = await getGuestAttachments();
-
-  for (const attachment of remainingAttachments) {
-    await deleteGuestAttachment(attachment.id);
-  }
-
+  // Keep the guest database and profile until every record has migrated.
+  // Each attachment blob is removed immediately after its own successful upload.
   clearGuestDatabase();
   removeGuestValue("profile");
 

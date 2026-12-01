@@ -165,6 +165,7 @@ export default function EditInvoicePage() {
             tax_rate: updatedInvoice.tax_rate,
             tax_amount: updatedInvoice.tax_amount,
             total: updatedInvoice.total,
+            status: updatedInvoice.status,
             payment_terms: updatedInvoice.payment_terms,
             notes: updatedInvoice.notes,
             updated_at: updatedInvoice.updated_at,
