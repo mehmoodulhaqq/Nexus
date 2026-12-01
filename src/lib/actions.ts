@@ -1,8 +1,6 @@
-
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { requireUser } from "@/lib/auth";
 
 export interface ConversationSummary {
   id: string;
@@ -22,8 +20,20 @@ export interface ConversationMessage {
 }
 
 export async function getAIConversations() {
-  const user = await requireUser();
   const supabase = await createClient();
+
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return {
+      success: true as const,
+      guest: true as const,
+      data: [] as ConversationSummary[],
+    };
+  }
 
   const { data, error } = await supabase
     .from("ai_conversations")
@@ -44,6 +54,7 @@ export async function getAIConversations() {
 
   return {
     success: true as const,
+    guest: false as const,
     data: data ?? [],
   };
 }
@@ -51,13 +62,26 @@ export async function getAIConversations() {
 export async function getAIConversationMessages(
   conversationId: string,
 ) {
-  const user = await requireUser();
-  const supabase = await createClient();
-
   if (!conversationId) {
     return {
       success: false as const,
       error: "Conversation ID is required.",
+      data: [] as ConversationMessage[],
+    };
+  }
+
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return {
+      success: false as const,
+      guest: true as const,
+      error: "Guest conversations are stored in this browser.",
       data: [] as ConversationMessage[],
     };
   }
@@ -95,18 +119,33 @@ export async function getAIConversationMessages(
 
   return {
     success: true as const,
+    guest: false as const,
     data: data ?? [],
   };
 }
 
-export async function deleteAIConversation(conversationId: string) {
-  const user = await requireUser();
-  const supabase = await createClient();
-
+export async function deleteAIConversation(
+  conversationId: string,
+) {
   if (!conversationId) {
     return {
       success: false as const,
       error: "Conversation ID is required.",
+    };
+  }
+
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return {
+      success: false as const,
+      guest: true as const,
+      error: "Guest conversations must be deleted in the browser.",
     };
   }
 

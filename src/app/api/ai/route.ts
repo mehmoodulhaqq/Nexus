@@ -1,13 +1,47 @@
-
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { aiMessageSchema } from "@/lib/validation";
-import { generateAIResponse, type AIHistoryMessage } from "@/lib/ai";
+import {
+  generateAIResponse,
+  type AIHistoryMessage,
+} from "@/lib/ai";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
 type AIContextType = "client" | "project" | "invoice" | "proposal";
+
+type GuestHistoryMessage = {
+  role: "user" | "assistant";
+  content: string;
+};
+
+function getGuestHistory(body: unknown): AIHistoryMessage[] {
+  if (
+    !body ||
+    typeof body !== "object" ||
+    !("guest_history" in body) ||
+    !Array.isArray(body.guest_history)
+  ) {
+    return [];
+  }
+
+  return body.guest_history
+    .filter(
+      (item): item is GuestHistoryMessage =>
+        !!item &&
+        typeof item === "object" &&
+        "role" in item &&
+        "content" in item &&
+        (item.role === "user" || item.role === "assistant") &&
+        typeof item.content === "string",
+    )
+    .slice(-12)
+    .map((item) => ({
+      role: item.role === "assistant" ? "model" : "user",
+      content: item.content.slice(0, 12000),
+    }));
+}
 
 async function loadWorkspaceContext(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -85,20 +119,6 @@ async function loadWorkspaceContext(
 
 export async function POST(request: Request) {
   try {
-    const supabase = await createClient();
-
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
-      return NextResponse.json(
-        { error: "You must be signed in to use Nexus AI." },
-        { status: 401 },
-      );
-    }
-
     const body: unknown = await request.json();
     const validation = aiMessageSchema.safeParse(body);
 
@@ -121,18 +141,60 @@ export async function POST(request: Request) {
       context_id,
     } = validation.data;
 
+    const supabase = await createClient();
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    // Guest requests do not create or access Supabase records.
+    if (!user) {
+      const history = getGuestHistory(body);
+
+      let answer: string;
+
+      try {
+        answer = await generateAIResponse({
+          tool,
+          message,
+          history,
+        });
+      } catch (aiError) {
+        console.error("Nexus AI generation error:", aiError);
+
+        return NextResponse.json(
+          {
+            error:
+              aiError instanceof Error
+                ? aiError.message
+                : "AI generation failed. Please try again.",
+          },
+          { status: 502 },
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        guest: true,
+        conversation_id: null,
+        message: answer,
+      });
+    }
+
+    // Registered-user conversation handling.
     let conversationId = conversation_id;
     let history: AIHistoryMessage[] = [];
 
-    // Verify an existing conversation belongs to this user.
     if (conversationId) {
-      const { data: existingConversation, error: conversationError } =
-        await supabase
-          .from("ai_conversations")
-          .select("id, tool, context_type, context_id")
-          .eq("id", conversationId)
-          .eq("user_id", user.id)
-          .maybeSingle();
+      const {
+        data: existingConversation,
+        error: conversationError,
+      } = await supabase
+        .from("ai_conversations")
+        .select("id, tool, context_type, context_id")
+        .eq("id", conversationId)
+        .eq("user_id", user.id)
+        .maybeSingle();
 
       if (conversationError || !existingConversation) {
         return NextResponse.json(
@@ -147,7 +209,10 @@ export async function POST(request: Request) {
         existingConversation.context_id !== (context_id ?? null)
       ) {
         return NextResponse.json(
-          { error: "Conversation settings do not match this request." },
+          {
+            error:
+              "Conversation settings do not match this request.",
+          },
           { status: 400 },
         );
       }
@@ -175,7 +240,6 @@ export async function POST(request: Request) {
           content: item.content,
         }));
     } else {
-      // Create a new conversation.
       const title =
         message.length > 55
           ? `${message.slice(0, 52)}...`
@@ -204,7 +268,6 @@ export async function POST(request: Request) {
       conversationId = newConversation.id;
     }
 
-    // Load optional context from the user's own records.
     let context: string | undefined;
 
     if (context_type && context_id) {
@@ -216,12 +279,11 @@ export async function POST(request: Request) {
       );
     }
 
-    // Save the user's message.
     const { error: userMessageError } = await supabase
       .from("ai_messages")
       .insert({
         user_id: user.id,
-        conversation_id: conversationId,
+        conversation_id: conversationId!,
         role: "user",
         content: message,
         metadata: {},
@@ -234,7 +296,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // Generate AI response.
     let answer: string;
 
     try {
@@ -258,12 +319,11 @@ export async function POST(request: Request) {
       );
     }
 
-    // Save the assistant's response.
     const { error: assistantMessageError } = await supabase
       .from("ai_messages")
       .insert({
         user_id: user.id,
-        conversation_id: conversationId,
+        conversation_id: conversationId!,
         role: "assistant",
         content: answer,
         metadata: {},
@@ -276,7 +336,10 @@ export async function POST(request: Request) {
       );
 
       return NextResponse.json(
-        { error: "The response was generated but could not be saved." },
+        {
+          error:
+            "The response was generated but could not be saved.",
+        },
         { status: 500 },
       );
     }
@@ -284,11 +347,12 @@ export async function POST(request: Request) {
     await supabase
       .from("ai_conversations")
       .update({ updated_at: new Date().toISOString() })
-      .eq("id", conversationId)
+      .eq("id", conversationId!)
       .eq("user_id", user.id);
 
     return NextResponse.json({
       success: true,
+      guest: false,
       conversation_id: conversationId,
       message: answer,
     });

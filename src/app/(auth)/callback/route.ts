@@ -1,4 +1,3 @@
-
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
@@ -39,7 +38,6 @@ export async function GET(request: NextRequest) {
   const code = requestUrl.searchParams.get("code");
   const next = requestUrl.searchParams.get("next");
 
-  // Handle errors returned by the authentication provider.
   const authError =
     requestUrl.searchParams.get("error") ||
     requestUrl.searchParams.get("error_description");
@@ -55,7 +53,6 @@ export async function GET(request: NextRequest) {
 
   const supabase = await createClient();
 
-  // Exchange the PKCE authorization code for a session.
   const { error: exchangeError } =
     await supabase.auth.exchangeCodeForSession(code);
 
@@ -63,19 +60,18 @@ export async function GET(request: NextRequest) {
     return redirectToSignIn(requestUrl.origin);
   }
 
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return redirectToSignIn(requestUrl.origin);
+  }
+
   let destination = redirectPath;
 
-  // First-time users must complete workspace setup.
   if (redirectPath === "/dashboard") {
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-
-    if (userError || !user) {
-      return redirectToSignIn(requestUrl.origin);
-    }
-
     const businessName = user.user_metadata?.business_name;
 
     if (
@@ -86,7 +82,12 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  return NextResponse.redirect(
-    new URL(destination, requestUrl.origin),
+  const migrationUrl = new URL(
+    "/complete-migration",
+    requestUrl.origin,
   );
+
+  migrationUrl.searchParams.set("next", destination);
+
+  return NextResponse.redirect(migrationUrl);
 }

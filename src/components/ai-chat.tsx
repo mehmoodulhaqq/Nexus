@@ -28,6 +28,16 @@ import {
   type ConversationMessage,
 } from "@/lib/actions";
 
+import {
+  createGuestId,
+} from "@/lib/guest/storage";
+
+import {
+  getGuestRecords,
+  saveGuestRecord,
+  deleteGuestRecord,
+} from "@/lib/guest/database";
+
 import { Button, Textarea } from "@/components/shared-ui";
 
 type AITool =
@@ -108,6 +118,59 @@ function formatConversationDate(value: string) {
   });
 }
 
+function getGuestConversations(): ConversationSummary[] {
+  return getGuestRecords("ai_conversations")
+    .map((conversation) => ({
+      id: conversation.id,
+      title: conversation.title,
+      tool: conversation.tool,
+      context_type: conversation.context_type,
+      context_id: conversation.context_id,
+      created_at: conversation.created_at,
+      updated_at: conversation.updated_at,
+    }))
+    .sort(
+      (a, b) =>
+        new Date(b.updated_at).getTime() -
+        new Date(a.updated_at).getTime(),
+    );
+}
+
+function getGuestMessages(
+  conversationId: string,
+): ConversationMessage[] {
+  return getGuestRecords("ai_messages")
+    .filter((message) => message.conversation_id === conversationId)
+    .map((message) => ({
+      id: message.id,
+      role: message.role as "user" | "assistant",
+      content: message.content,
+      created_at: message.created_at,
+    }))
+    .sort(
+      (a, b) =>
+        new Date(a.created_at).getTime() -
+        new Date(b.created_at).getTime(),
+    );
+}
+
+function saveGuestMessage(
+  conversationId: string,
+  role: "user" | "assistant",
+  content: string,
+) {
+  const now = new Date().toISOString();
+
+  saveGuestRecord("ai_messages", {
+    id: createGuestId(),
+    conversation_id: conversationId,
+    role,
+    content,
+    metadata: {},
+    created_at: now,
+  });
+}
+
 export default function AIChat() {
   const [conversations, setConversations] = useState<
     ConversationSummary[]
@@ -121,6 +184,7 @@ export default function AIChat() {
   const [tool, setTool] = useState<AITool>("general_chat");
   const [input, setInput] = useState("");
 
+  const [isGuest, setIsGuest] = useState(false);
   const [loadingConversations, setLoadingConversations] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [sending, setSending] = useState(false);
@@ -137,10 +201,17 @@ export default function AIChat() {
     try {
       const result = await getAIConversations();
 
-      if (result.success) {
-        setConversations(result.data);
-      } else {
+      if (!result.success) {
         setError(result.error);
+        return;
+      }
+
+      if (result.guest) {
+        setIsGuest(true);
+        setConversations(getGuestConversations());
+      } else {
+        setIsGuest(false);
+        setConversations(result.data);
       }
     } catch {
       setError("Could not load conversations. Please try again.");
@@ -149,37 +220,9 @@ export default function AIChat() {
     }
   }, []);
 
- useEffect(() => {
-  let active = true;
-
-  async function fetchConversations() {
-    try {
-      const result = await getAIConversations();
-
-      if (!active) return;
-
-      if (result.success) {
-        setConversations(result.data);
-      } else {
-        setError(result.error);
-      }
-    } catch {
-      if (active) {
-        setError("Could not load conversations. Please try again.");
-      }
-    } finally {
-      if (active) {
-        setLoadingConversations(false);
-      }
-    }
-  }
-
-  void fetchConversations();
-
-  return () => {
-    active = false;
-  };
-}, []);
+  useEffect(() => {
+    void loadConversations();
+  }, [loadConversations]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -203,12 +246,16 @@ export default function AIChat() {
     setLoadingMessages(true);
 
     try {
-      const result = await getAIConversationMessages(conversation.id);
-
-      if (result.success) {
-        setMessages(result.data);
+      if (isGuest) {
+        setMessages(getGuestMessages(conversation.id));
       } else {
-        setError(result.error);
+        const result = await getAIConversationMessages(conversation.id);
+
+        if (result.success) {
+          setMessages(result.data);
+        } else {
+          setError(result.error);
+        }
       }
     } catch {
       setError("Could not load this conversation. Please try again.");
@@ -238,49 +285,126 @@ export default function AIChat() {
     setSending(true);
     setInput("");
 
+    const now = new Date().toISOString();
+
     const temporaryMessage: ConversationMessage = {
       id: `temporary-${crypto.randomUUID()}`,
       role: "user",
       content: message,
-      created_at: new Date().toISOString(),
+      created_at: now,
     };
+
+    const previousMessages = messages.filter(
+      (item) => !item.id.startsWith("temporary-"),
+    );
 
     setMessages((current) => [...current, temporaryMessage]);
 
+    let guestConversationId = activeConversationId;
+
     try {
+      if (isGuest) {
+        if (!guestConversationId) {
+          guestConversationId = createGuestId();
+
+          const title =
+            message.length > 55
+              ? `${message.slice(0, 52)}...`
+              : message;
+
+          saveGuestRecord("ai_conversations", {
+            id: guestConversationId,
+            title: title || "New conversation",
+            tool,
+            context_type: null,
+            context_id: null,
+            created_at: now,
+            updated_at: now,
+          });
+
+          setActiveConversationId(guestConversationId);
+        }
+
+        saveGuestMessage(
+          guestConversationId,
+          "user",
+          message,
+        );
+      }
+
       const response = await fetch("/api/ai", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          conversation_id: activeConversationId ?? undefined,
+          conversation_id: isGuest
+            ? undefined
+            : activeConversationId ?? undefined,
           message,
           tool,
+          guest_history: isGuest
+            ? previousMessages.map((item) => ({
+                role: item.role,
+                content: item.content,
+              }))
+            : undefined,
         }),
       });
 
       const result = await response.json();
 
       if (!response.ok || !result.success) {
-        throw new Error(result.error || "Could not generate a response.");
+        throw new Error(
+          result.error || "Could not generate a response.",
+        );
       }
 
-      setActiveConversationId(result.conversation_id);
+      if (!isGuest) {
+        setActiveConversationId(result.conversation_id);
+      }
 
       const assistantMessage: ConversationMessage = {
-        id: `assistant-${crypto.randomUUID()}`,
+        id: isGuest
+          ? createGuestId()
+          : `assistant-${crypto.randomUUID()}`,
         role: "assistant",
         content: result.message,
         created_at: new Date().toISOString(),
       };
+
+      if (isGuest && guestConversationId) {
+        saveGuestRecord("ai_messages", {
+          id: assistantMessage.id,
+          conversation_id: guestConversationId,
+          role: "assistant",
+          content: result.message,
+          metadata: {},
+          created_at: assistantMessage.created_at,
+        });
+
+        const conversation = getGuestRecords("ai_conversations").find(
+          (item) => item.id === guestConversationId,
+        );
+
+        if (conversation) {
+          saveGuestRecord("ai_conversations", {
+            ...conversation,
+            updated_at: assistantMessage.created_at,
+          });
+        }
+
+        setConversations(getGuestConversations());
+      }
 
       setMessages((current) => [
         ...current,
         assistantMessage,
       ]);
 
-      await loadConversations();
+      if (!isGuest) {
+        await loadConversations();
+      }
     } catch (sendError) {
       setError(
         sendError instanceof Error
@@ -312,20 +436,37 @@ export default function AIChat() {
     setDeletingId(conversationId);
     setError("");
 
-    const result = await deleteAIConversation(conversationId);
+    try {
+      if (isGuest) {
+        const guestMessages = getGuestRecords("ai_messages").filter(
+          (item) => item.conversation_id === conversationId,
+        );
 
-    if (!result.success) {
-      setError(result.error);
+        for (const message of guestMessages) {
+          deleteGuestRecord("ai_messages", message.id);
+        }
+
+        deleteGuestRecord("ai_conversations", conversationId);
+        setConversations(getGuestConversations());
+      } else {
+        const result = await deleteAIConversation(conversationId);
+
+        if (!result.success) {
+          setError(result.error);
+          return;
+        }
+
+        await loadConversations();
+      }
+
+      if (activeConversationId === conversationId) {
+        startNewConversation();
+      }
+    } catch {
+      setError("Could not delete this conversation. Please try again.");
+    } finally {
       setDeletingId(null);
-      return;
     }
-
-    if (activeConversationId === conversationId) {
-      startNewConversation();
-    }
-
-    await loadConversations();
-    setDeletingId(null);
   }
 
   return (
