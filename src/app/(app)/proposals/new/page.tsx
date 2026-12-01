@@ -6,11 +6,15 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Plus, X } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/browser";
+import { recordWorkspaceActivity } from "@/lib/activity";
 import {
-  createGuestId,
   getGuestRecords,
   saveGuestRecord,
 } from "@/lib/guest/database";
+
+import {
+  createGuestId,
+} from "@/lib/guest/storage";
 import {
   Button,
   FormField,
@@ -464,6 +468,8 @@ export default function NewProposalPage() {
           updated_at: now,
         });
 
+        void recordWorkspaceActivity({ entity_type: "proposal", entity_id: proposalId, action: "created", description: `Created proposal ${title.trim()}` });
+
         router.push(`/proposals/${proposalId}`);
         router.refresh();
         return;
@@ -503,6 +509,8 @@ export default function NewProposalPage() {
           insertError?.message || "Could not create the proposal.",
         );
       }
+
+      void recordWorkspaceActivity({ entity_type: "proposal", entity_id: proposal.id, action: "created", description: `Created proposal ${title.trim()}` });
 
       router.push(`/proposals/${proposal.id}`);
       router.refresh();

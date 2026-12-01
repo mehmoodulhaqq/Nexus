@@ -56,22 +56,20 @@ export const profileSchema = z.object({
 
 export const businessSettingsSchema = z.object({
   business_name: optionalText(150),
-  professional_title: optionalText(120),
-  contact_email: z
+  email: z
     .union([z.string().trim().email(), z.literal("")])
     .optional(),
   phone: optionalText(30),
-  address: optionalText(500),
-  website_url: z
+  website: z
     .union([z.string().trim().url(), z.literal("")])
     .optional(),
+  address: optionalText(500),
+  city: optionalText(120),
+  country: optionalText(120),
+  tax_number: optionalText(120),
   default_currency: currencySchema,
-  date_format: z.string().min(1),
-  time_zone: z.string().min(1),
-  invoice_payment_terms_days: z.number().int().min(0).max(365),
-  default_payment_terms: optionalText(500),
-  ai_tone: z.string().min(1).max(50),
-  ai_language: z.string().min(1).max(50),
+  invoice_prefix: z.string().trim().min(1).max(20),
+  proposal_prefix: z.string().trim().min(1).max(20),
 });
 
 // --------------------------------------------------
@@ -94,21 +92,16 @@ export const clientSchema = z.object({
 // --------------------------------------------------
 
 export const projectSchema = z.object({
-  client_id: z.string().uuid("Select a valid client."),
+  client_id: z.string().uuid().nullable().optional(),
   title: z.string().trim().min(2).max(200),
   description: optionalText(5000),
-  requirements: optionalText(10000),
   category: optionalText(100),
-  status: z.enum(["ongoing", "completed", "on_hold", "cancelled"]),
+  status: z.enum(["active", "completed", "on_hold", "cancelled"]),
   progress: z.number().int().min(0).max(100),
   start_date: dateSchema.nullable().optional(),
   deadline: dateSchema.nullable().optional(),
-  budget_amount: nonNegativeAmount.nullable().optional(),
-  budget_currency: currencySchema.nullable().optional(),
-  tools: z.array(z.string().trim().min(1).max(60)).max(30),
-  final_project_url: z
-    .union([z.string().trim().url(), z.literal("")])
-    .optional(),
+  budget: nonNegativeAmount,
+  currency: currencySchema,
 });
 
 // --------------------------------------------------
@@ -119,7 +112,7 @@ export const projectTaskSchema = z.object({
   project_id: z.string().uuid(),
   title: z.string().trim().min(2).max(200),
   description: optionalText(3000),
-  status: z.enum(["todo", "in_progress", "done"]),
+  status: z.enum(["pending", "in_progress", "completed"]),
   due_date: dateSchema.nullable().optional(),
   position: z.number().int().min(0),
 });
@@ -131,7 +124,7 @@ export const projectTaskSchema = z.object({
 export const invoiceItemSchema = z.object({
   description: z.string().trim().min(1).max(500),
   quantity: z.number().finite().gt(0, "Quantity must be greater than zero."),
-  unit_price: nonNegativeAmount,
+  rate: nonNegativeAmount,
   position: z.number().int().min(0).optional(),
 });
 
@@ -143,9 +136,9 @@ export const invoiceSchema = z.object({
   client_id: z.string().uuid("Select a valid client."),
   project_id: z.string().uuid().nullable().optional(),
   invoice_number: z.string().trim().min(1).max(50),
-  status: z.enum(["draft", "sent", "partially_paid", "paid"]),
+  status: z.enum(["draft", "sent", "paid", "partially_paid"]),
   issue_date: dateSchema,
-  due_date: dateSchema.nullable().optional(),
+  due_date: dateSchema,
   currency: currencySchema,
   payment_terms: optionalText(1000),
   notes: optionalText(5000),
@@ -190,7 +183,7 @@ export const paymentSchema = z.object({
   invoice_id: z.string().uuid(),
   amount: positiveAmount,
   payment_date: dateSchema,
-  method: optionalText(80),
+  method: z.enum(["bank_transfer", "cash", "paypal", "other"]),
   reference: optionalText(150),
   note: optionalText(1000),
 });
@@ -204,13 +197,12 @@ export const proposalSchema = z.object({
   project_id: z.string().uuid().nullable().optional(),
   title: z.string().trim().min(2).max(200),
   status: z.enum(["draft", "sent", "accepted", "declined"]),
-  overview: optionalText(5000),
+  overview: z.string().trim().min(1).max(5000),
   requirements: optionalText(10000),
-  scope: optionalText(10000),
-  deliverables: optionalText(10000),
+  scope: z.string().trim().min(1).max(10000),
+  deliverables: z.array(z.string().trim().min(1).max(500)).max(100),
   timeline: optionalText(5000),
-  pricing_details: optionalText(5000),
-  proposed_amount: nonNegativeAmount.nullable().optional(),
+  pricing: nonNegativeAmount.nullable().optional(),
   currency: currencySchema,
   terms: optionalText(5000),
   valid_until: dateSchema.nullable().optional(),

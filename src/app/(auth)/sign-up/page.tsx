@@ -6,8 +6,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/browser";
-import { migrateGuestWorkspace } from "@/lib/guest/migrate";
-import { writeGuestValue } from "@/lib/guest/storage";
 
 function GoogleIcon() {
   return (
@@ -44,9 +42,10 @@ export default function SignUpPage() {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [canResend, setCanResend] = useState(false);
   const [resending, setResending] = useState(false);
+  const [migrateWorkspace, setMigrateWorkspace] = useState(false);
 
   const emailRedirectTo = () =>
-    `${window.location.origin}/callback?next=/dashboard`;
+    `${window.location.origin}/callback?next=/dashboard&signup=1${migrateWorkspace ? "&migrate=1" : ""}`;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -58,10 +57,6 @@ export default function SignUpPage() {
 
     try {
       const supabase = createClient();
-
-      // Mark this signup as the user's explicit choice to preserve
-      // and transfer their current browser guest workspace.
-      writeGuestValue("migration-pending", true);
 
       const { data, error: signUpError } =
         await supabase.auth.signUp({
@@ -78,22 +73,19 @@ export default function SignUpPage() {
       if (signUpError) throw signUpError;
 
       if (data.session && data.user) {
-        await migrateGuestWorkspace(supabase, data.user.id);
-
-        const { removeGuestValue } = await import(
-          "@/lib/guest/storage"
+        router.replace(
+          migrateWorkspace
+            ? "/complete-migration?next=/setup&migrate=1"
+            : "/setup",
         );
-        removeGuestValue("migration-pending");
-
-        router.replace("/dashboard");
         router.refresh();
         return;
       }
 
       setCanResend(true);
-      setMessage(
-        "Your account has been created. Please confirm your email. Your guest workspace will remain saved in this browser until you sign in.",
-      );
+      setMessage(migrateWorkspace
+        ? "Your account has been created. Confirm your email, then review and confirm the workspace transfer."
+        : "Your account has been created. Confirm your email to finish setting up your account. Your guest workspace remains in this browser.");
     } catch (err) {
       setError(
         err instanceof Error
@@ -112,10 +104,6 @@ export default function SignUpPage() {
 
     try {
       const supabase = createClient();
-
-      // Google OAuth creates a regular account. The callback flow
-      // will need to complete any pending guest migration.
-      writeGuestValue("migration-pending", true);
 
       const { error: oauthError } =
         await supabase.auth.signInWithOAuth({
@@ -192,6 +180,19 @@ export default function SignUpPage() {
             you create an account.
           </p>
         </div>
+
+        <label className="mb-5 flex items-start gap-3 rounded-lg border border-border bg-[#FCFBFE] p-3 text-sm text-text-secondary">
+          <input
+            type="checkbox"
+            checked={migrateWorkspace}
+            onChange={(event) => setMigrateWorkspace(event.target.checked)}
+            disabled={busy}
+            className="mt-0.5 accent-[#8B7CF6]"
+          />
+          <span>
+            Transfer my guest workspace into this account. You will review and confirm before anything is moved.
+          </span>
+        </label>
 
         <button
           type="button"

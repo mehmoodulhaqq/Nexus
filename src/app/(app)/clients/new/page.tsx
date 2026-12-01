@@ -13,11 +13,14 @@ import {
   Textarea,
 } from "@/components/shared-ui";
 import {
-  createGuestId,
   saveGuestRecord,
   type GuestRecord,
 } from "@/lib/guest/database";
-import type { Tables } from "@/types/database";
+import {
+  createGuestId,
+} from "@/lib/guest/storage";
+import { recordWorkspaceActivity } from "@/lib/activity";
+
 
 function hasSupabaseConfig() {
   return Boolean(
@@ -94,6 +97,8 @@ export default function NewClientPage() {
 
         if (insertError) throw insertError;
 
+        void recordWorkspaceActivity({ entity_type: "client", entity_id: data.id, action: "created", description: `Created client ${form.name.trim()}` });
+
         router.push(`/clients/${data.id}`);
         router.refresh();
         return;
@@ -113,6 +118,7 @@ export default function NewClientPage() {
       } as GuestRecord<"clients">;
 
       saveGuestRecord("clients", guestClient);
+      void recordWorkspaceActivity({ entity_type: "client", entity_id: guestClient.id, action: "created", description: `Created client ${form.name.trim()}` });
 
       router.push(`/clients/${guestClient.id}`);
       router.refresh();

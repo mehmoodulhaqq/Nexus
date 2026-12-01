@@ -22,12 +22,12 @@ import {
   type InvoiceLineItemDraft,
 } from "@/components/record-forms";
 import { calculateInvoiceTotals } from "@/lib/calculations";
+import { recordWorkspaceActivity } from "@/lib/activity";
 import { formatCurrency } from "@/lib/utils";
 import {
   getGuestRecords,
   saveGuestRecord,
   deleteGuestRecord,
-  getGuestRecord,
 } from "@/lib/guest/database";
 import { createGuestId } from "@/lib/guest/storage";
 import type { GuestRecord } from "@/lib/guest/database";
@@ -83,16 +83,6 @@ function addDays(dateString: string, days: number) {
   const day = String(date.getDate()).padStart(2, "0");
 
   return `${year}-${month}-${day}`;
-}
-
-function createInvoiceNumber(prefix: string, lastNumber: string | null) {
-  const year = new Date().getFullYear();
-  const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(`^${escapedPrefix}-${year}-(\\d+)$`);
-  const match = lastNumber?.match(pattern);
-  const nextNumber = match ? Number(match[1]) + 1 : 1;
-
-  return `${prefix}-${year}-${String(nextNumber).padStart(4, "0")}`;
 }
 
 function getNextInvoiceNumber(
@@ -479,6 +469,8 @@ export default function NewInvoicePage() {
             );
           }
 
+          void recordWorkspaceActivity({ entity_type: "invoice", entity_id: invoice.id, action: "created", description: `Created invoice ${invoiceValues.invoice_number}` });
+
           router.push(`/invoices/${invoice.id}`);
           router.refresh();
           return;
@@ -516,6 +508,8 @@ export default function NewInvoicePage() {
         await deleteGuestRecord("invoices", invoiceId);
         throw itemsError;
       }
+
+      void recordWorkspaceActivity({ entity_type: "invoice", entity_id: invoiceId, action: "created", description: `Created invoice ${invoiceValues.invoice_number}` });
 
       router.push(`/invoices/${invoiceId}`);
       router.refresh();

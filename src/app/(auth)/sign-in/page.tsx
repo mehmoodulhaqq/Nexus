@@ -6,11 +6,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/browser";
-import { migrateGuestWorkspace } from "@/lib/guest/migrate";
-import {
-  readGuestValue,
-  removeGuestValue,
-} from "@/lib/guest/storage";
 
 function GoogleIcon() {
   return (
@@ -44,21 +39,6 @@ export default function SignInPage() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
-  async function migratePendingGuestData(
-    supabase: ReturnType<typeof createClient>,
-    userId: string,
-  ) {
-    const migrationPending = readGuestValue(
-      "migration-pending",
-      false,
-    );
-
-    if (!migrationPending) return;
-
-    await migrateGuestWorkspace(supabase, userId);
-    removeGuestValue("migration-pending");
-  }
-
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
@@ -67,17 +47,13 @@ export default function SignInPage() {
     try {
       const supabase = createClient();
 
-      const { data, error: signInError } =
+      const { error: signInError } =
         await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
         });
 
       if (signInError) throw signInError;
-
-      if (data.user) {
-        await migratePendingGuestData(supabase, data.user.id);
-      }
 
       router.replace("/dashboard");
       router.refresh();

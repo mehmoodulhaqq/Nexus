@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { CopyrightNotice } from "@/components/copyright-notice";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -45,7 +46,7 @@ const features = [
     icon: Wallet,
     title: "A clearer view of money",
     description:
-      "Record income and expenses, follow outstanding payments, and understand how your business is performing.",
+      "Track invoices, payments, and outstanding balances so you can see how your business is doing.",
     color: "bg-[#EAF7F0] text-[#238A62]",
   },
   {
@@ -734,9 +735,7 @@ export default function HomePage() {
             </Link>
           </div>
 
-          <p className="text-[10px] text-[#A19EAE]">
-            © {new Date().getFullYear()} Nexus
-          </p>
+          <CopyrightNotice />
         </div>
       </footer>
     </main>

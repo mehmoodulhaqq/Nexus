@@ -37,6 +37,9 @@ export async function GET(request: NextRequest) {
 
   const code = requestUrl.searchParams.get("code");
   const next = requestUrl.searchParams.get("next");
+  const signupFlow = requestUrl.searchParams.get("signup") === "1";
+  const migrationRequested =
+    signupFlow && requestUrl.searchParams.get("migrate") === "1";
 
   const authError =
     requestUrl.searchParams.get("error") ||
@@ -82,12 +85,12 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const migrationUrl = new URL(
-    "/complete-migration",
-    requestUrl.origin,
-  );
+  if (!migrationRequested) {
+    return NextResponse.redirect(new URL(destination, requestUrl.origin));
+  }
 
+  const migrationUrl = new URL("/complete-migration", requestUrl.origin);
   migrationUrl.searchParams.set("next", destination);
-
+  migrationUrl.searchParams.set("migrate", "1");
   return NextResponse.redirect(migrationUrl);
 }

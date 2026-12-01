@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Printer, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, Printer, CheckCircle2, Pencil, Trash2 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/browser";
 import type { Json } from "@/types/database";
@@ -23,6 +23,7 @@ import {
   type GuestRecord,
 } from "@/lib/guest/database";
 import { createGuestId } from "@/lib/guest/storage";
+import { recordWorkspaceActivity } from "@/lib/activity";
 
 type InvoiceRow = GuestRecord<"invoices">;
 
@@ -33,7 +34,14 @@ type InvoiceItem = Pick<
 
 type Payment = Pick<
   GuestRecord<"payments">,
-  "id" | "amount" | "payment_date" | "method" | "reference" | "note"
+  | "id"
+  | "invoice_id"
+  | "amount"
+  | "payment_date"
+  | "method"
+  | "reference"
+  | "note"
+  | "created_at"
 >;
 
 type PaymentForm = {
@@ -118,6 +126,14 @@ export default function InvoiceDetailsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [editingPaymentId, setEditingPaymentId] = useState<string | null>(null);
+  const [editPaymentForm, setEditPaymentForm] = useState<PaymentForm>({
+    amount: "",
+    payment_date: getToday(),
+    method: "bank_transfer",
+    reference: "",
+    note: "",
+  });
 
   const [paymentForm, setPaymentForm] = useState<PaymentForm>({
     amount: "",
@@ -159,7 +175,7 @@ export default function InvoiceDetailsPage() {
 
             supabase
               .from("payments")
-              .select("id, amount, payment_date, method, reference, note")
+              .select("id, invoice_id, amount, payment_date, method, reference, note, created_at")
               .eq("invoice_id", invoiceId)
               .order("payment_date", { ascending: false }),
           ]);
@@ -266,6 +282,12 @@ export default function InvoiceDetailsPage() {
       }
 
       setSuccess("Invoice marked as sent. No email was sent.");
+      void recordWorkspaceActivity({
+        entity_type: "invoice",
+        entity_id: invoiceId,
+        action: "status_updated",
+        description: `Marked invoice ${invoice.invoice_number} as sent`,
+      });
       await loadInvoice();
     } catch (err) {
       setError(
@@ -393,11 +415,222 @@ export default function InvoiceDetailsPage() {
       });
 
       setSuccess("Payment recorded successfully.");
+      void recordWorkspaceActivity({
+        entity_type: "payment",
+        entity_id: invoiceId,
+        action: "created",
+        description: `Recorded a payment for invoice ${invoice.invoice_number}`,
+      });
       await loadInvoice();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not record payment.",
       );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function startEditingPayment(payment: Payment) {
+    setEditingPaymentId(payment.id);
+    setEditPaymentForm({
+      amount: String(payment.amount),
+      payment_date: payment.payment_date,
+      method: payment.method,
+      reference: payment.reference ?? "",
+      note: payment.note ?? "",
+    });
+    setError("");
+    setSuccess("");
+  }
+
+  function updatedInvoiceStatus(nextAmountPaid: number): InvoiceRow["status"] {
+    const status = calculatePaymentStatus(total, nextAmountPaid);
+    if (status === "unpaid") {
+      return invoice?.status === "draft" ? "draft" : "sent";
+    }
+    return status;
+  }
+
+  async function updatePayment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!invoice || !editingPaymentId) return;
+
+    const previousPayment = payments.find((payment) => payment.id === editingPaymentId);
+    const amount = Number(editPaymentForm.amount);
+    if (!previousPayment || !Number.isFinite(amount) || amount <= 0) {
+      setError("Enter a valid payment amount.");
+      return;
+    }
+
+    const nextAmountPaid = Math.round(
+      (amountPaid - Number(previousPayment.amount) + amount + Number.EPSILON) * 100,
+    ) / 100;
+    if (nextAmountPaid > total) {
+      setError("Updated payments cannot exceed the invoice total.");
+      return;
+    }
+    if (!editPaymentForm.payment_date) {
+      setError("Please select a payment date.");
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const updatedPayment = {
+      ...previousPayment,
+      amount,
+      payment_date: editPaymentForm.payment_date,
+      method: editPaymentForm.method,
+      reference: editPaymentForm.reference.trim() || null,
+      note: editPaymentForm.note.trim() || null,
+    };
+    const nextStatus = updatedInvoiceStatus(nextAmountPaid);
+    setSaving(true);
+    setError("");
+    setSuccess("");
+
+    try {
+      let savedToSupabase = false;
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+        const { data: { user }, error: authError } = await supabase.auth.getUser();
+        if (authError) throw authError;
+
+        if (user) {
+          const { error: paymentError } = await supabase
+            .from("payments")
+            .update({
+              amount: updatedPayment.amount,
+              payment_date: updatedPayment.payment_date,
+              method: updatedPayment.method,
+              reference: updatedPayment.reference,
+              note: updatedPayment.note,
+            })
+            .eq("id", editingPaymentId);
+          if (paymentError) throw paymentError;
+
+          const { error: invoiceError } = await supabase
+            .from("invoices")
+            .update({ amount_paid: nextAmountPaid, status: nextStatus })
+            .eq("id", invoiceId);
+          if (invoiceError) {
+            const { error: rollbackError } = await supabase
+              .from("payments")
+              .update({
+                amount: previousPayment.amount,
+                payment_date: previousPayment.payment_date,
+                method: previousPayment.method,
+                reference: previousPayment.reference,
+                note: previousPayment.note,
+              })
+              .eq("id", editingPaymentId);
+            throw new Error(rollbackError
+              ? `${invoiceError.message} The original payment could not be restored.`
+              : invoiceError.message);
+          }
+          savedToSupabase = true;
+        }
+      }
+
+      if (!savedToSupabase) {
+        saveGuestRecord("payments", updatedPayment);
+        try {
+          saveGuestRecord("invoices", {
+            ...invoice,
+            amount_paid: nextAmountPaid,
+            status: nextStatus,
+            updated_at: now,
+          });
+        } catch (saveError) {
+          saveGuestRecord("payments", previousPayment);
+          throw saveError;
+        }
+      }
+
+      setEditingPaymentId(null);
+      setSuccess("Payment updated.");
+      void recordWorkspaceActivity({
+        entity_type: "payment",
+        entity_id: invoiceId,
+        action: "updated",
+        description: `Updated a payment for invoice ${invoice.invoice_number}`,
+      });
+      await loadInvoice();
+    } catch (updateError) {
+      setError(updateError instanceof Error ? updateError.message : "Could not update the payment.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function deletePayment(payment: Payment) {
+    if (!invoice || !window.confirm("Delete this payment record?")) return;
+
+    const nextAmountPaid = Math.max(
+      0,
+      Math.round((amountPaid - Number(payment.amount) + Number.EPSILON) * 100) / 100,
+    );
+    const nextStatus = updatedInvoiceStatus(nextAmountPaid);
+    setSaving(true);
+    setError("");
+    setSuccess("");
+
+    try {
+      let deletedFromSupabase = false;
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+        const { data: { user }, error: authError } = await supabase.auth.getUser();
+        if (authError) throw authError;
+
+        if (user) {
+          const { error: deleteError } = await supabase
+            .from("payments")
+            .delete()
+            .eq("id", payment.id);
+          if (deleteError) throw deleteError;
+
+          const { error: invoiceError } = await supabase
+            .from("invoices")
+            .update({ amount_paid: nextAmountPaid, status: nextStatus })
+            .eq("id", invoiceId);
+          if (invoiceError) {
+            const { error: rollbackError } = await supabase
+              .from("payments")
+              .insert({ user_id: user.id, ...payment });
+            throw new Error(rollbackError
+              ? `${invoiceError.message} The payment record could not be restored.`
+              : invoiceError.message);
+          }
+          deletedFromSupabase = true;
+        }
+      }
+
+      if (!deletedFromSupabase) {
+        deleteGuestRecord("payments", payment.id);
+        try {
+          saveGuestRecord("invoices", {
+            ...invoice,
+            amount_paid: nextAmountPaid,
+            status: nextStatus,
+            updated_at: new Date().toISOString(),
+          });
+        } catch (saveError) {
+          saveGuestRecord("payments", payment);
+          throw saveError;
+        }
+      }
+
+      if (editingPaymentId === payment.id) setEditingPaymentId(null);
+      setSuccess("Payment deleted.");
+      void recordWorkspaceActivity({
+        entity_type: "payment",
+        entity_id: invoiceId,
+        action: "deleted",
+        description: `Deleted a payment for invoice ${invoice.invoice_number}`,
+      });
+      await loadInvoice();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Could not delete the payment.");
     } finally {
       setSaving(false);
     }
@@ -465,6 +698,12 @@ export default function InvoiceDetailsPage() {
         </Link>
 
         <div className="flex gap-2">
+          <Link
+            href={`/invoices/${invoiceId}/edit`}
+            className="inline-flex items-center justify-center rounded-lg border border-border px-4 py-2 text-sm font-medium text-text-main hover:bg-surface-subtle"
+          >
+            Edit invoice
+          </Link>
           <Button
             variant="outline"
             onClick={() => window.print()}
@@ -673,27 +912,99 @@ export default function InvoiceDetailsPage() {
               {payments.map((payment) => (
                 <div
                   key={payment.id}
-                  className="flex items-start justify-between gap-4 py-4"
+                  className="py-4"
                 >
-                  <div>
-                    <p className="font-medium text-text-main">
-                      {formatCurrency(Number(payment.amount), invoice.currency)}
-                    </p>
-                    <p className="mt-1 text-xs capitalize text-text-secondary">
-                      {payment.method.replace("_", " ")} ·{" "}
-                      {formatDate(payment.payment_date)}
-                    </p>
-                    {payment.reference && (
-                      <p className="mt-1 text-xs text-text-secondary">
-                        Reference: {payment.reference}
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <p className="font-medium text-text-main">
+                        {formatCurrency(Number(payment.amount), invoice.currency)}
                       </p>
-                    )}
-                    {payment.note && (
-                      <p className="mt-1 text-xs text-text-secondary">
-                        {payment.note}
+                      <p className="mt-1 text-xs capitalize text-text-secondary">
+                        {payment.method.replace("_", " ")} ·{" "}
+                        {formatDate(payment.payment_date)}
                       </p>
-                    )}
+                      {payment.reference && (
+                        <p className="mt-1 text-xs text-text-secondary">
+                          Reference: {payment.reference}
+                        </p>
+                      )}
+                      {payment.note && (
+                        <p className="mt-1 text-xs text-text-secondary">
+                          {payment.note}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => startEditingPayment(payment)}
+                        disabled={saving}
+                        className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-xs text-text-secondary hover:bg-surface-subtle disabled:opacity-50"
+                      >
+                        <Pencil size={13} /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void deletePayment(payment)}
+                        disabled={saving}
+                        className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-xs text-danger hover:bg-red-50 disabled:opacity-50"
+                      >
+                        <Trash2 size={13} /> Delete
+                      </button>
+                    </div>
                   </div>
+
+                  {editingPaymentId === payment.id && (
+                    <form onSubmit={updatePayment} className="mt-4 grid gap-3 rounded-lg bg-[#FAF9FD] p-4 sm:grid-cols-2">
+                      <FormField label="Amount" htmlFor={`edit-payment-amount-${payment.id}`} required>
+                        <Input
+                          id={`edit-payment-amount-${payment.id}`}
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          required
+                          value={editPaymentForm.amount}
+                          onChange={(event) => setEditPaymentForm((current) => ({ ...current, amount: event.target.value }))}
+                        />
+                      </FormField>
+                      <FormField label="Payment date" htmlFor={`edit-payment-date-${payment.id}`} required>
+                        <Input
+                          id={`edit-payment-date-${payment.id}`}
+                          type="date"
+                          required
+                          value={editPaymentForm.payment_date}
+                          onChange={(event) => setEditPaymentForm((current) => ({ ...current, payment_date: event.target.value }))}
+                        />
+                      </FormField>
+                      <FormField label="Payment method" htmlFor={`edit-payment-method-${payment.id}`}>
+                        <Select
+                          id={`edit-payment-method-${payment.id}`}
+                          value={editPaymentForm.method}
+                          options={paymentMethods}
+                          onChange={(event) => setEditPaymentForm((current) => ({ ...current, method: event.target.value }))}
+                        />
+                      </FormField>
+                      <FormField label="Reference" htmlFor={`edit-payment-reference-${payment.id}`}>
+                        <Input
+                          id={`edit-payment-reference-${payment.id}`}
+                          value={editPaymentForm.reference}
+                          onChange={(event) => setEditPaymentForm((current) => ({ ...current, reference: event.target.value }))}
+                        />
+                      </FormField>
+                      <FormField label="Note" htmlFor={`edit-payment-note-${payment.id}`} className="sm:col-span-2">
+                        <Textarea
+                          id={`edit-payment-note-${payment.id}`}
+                          rows={2}
+                          value={editPaymentForm.note}
+                          onChange={(event) => setEditPaymentForm((current) => ({ ...current, note: event.target.value }))}
+                        />
+                      </FormField>
+                      <div className="flex gap-2 sm:col-span-2">
+                        <Button type="submit" loading={saving}>Save payment</Button>
+                        <Button type="button" variant="outline" disabled={saving} onClick={() => setEditingPaymentId(null)}>Cancel</Button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               ))}
             </div>

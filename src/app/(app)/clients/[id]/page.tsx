@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/browser";
+import { recordWorkspaceActivity } from "@/lib/activity";
 import {
   getGuestRecords,
   getGuestRecord,
@@ -212,6 +213,12 @@ export default function ClientDetailsPage() {
       }
 
       setSuccess("Client details updated.");
+      void recordWorkspaceActivity({
+        entity_type: "client",
+        entity_id: clientId,
+        action: "updated",
+        description: `Updated client ${client.name.trim()}`,
+      });
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not update this client.",
@@ -273,6 +280,13 @@ export default function ClientDetailsPage() {
 
         deleteGuestRecord("clients", clientId);
       }
+
+      void recordWorkspaceActivity({
+        entity_type: "client",
+        entity_id: clientId,
+        action: "deleted",
+        description: `Deleted client ${client?.name ?? "record"}`,
+      });
 
       router.replace("/clients");
       router.refresh();

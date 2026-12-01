@@ -57,6 +57,10 @@ type Proposal = Pick<
 >;
 
 type Client = Pick<Tables<"clients">, "id" | "name" | "company">;
+type Activity = Pick<
+  Tables<"activity_logs">,
+  "id" | "entity_type" | "entity_id" | "action" | "description" | "created_at"
+>;
 
 function hasSupabaseConfig() {
   return Boolean(
@@ -112,6 +116,9 @@ function getGuestDashboardData() {
 
   const clients = getGuestRecords("clients")
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const activities = getGuestRecords("activity_logs")
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .slice(0, 8);
 
   const businessSettings = getGuestRecords("business_settings")[0];
 
@@ -120,6 +127,7 @@ function getGuestDashboardData() {
     invoices,
     proposals,
     clients,
+    activities,
     businessName: businessSettings?.business_name ?? "",
   };
 }
@@ -129,15 +137,13 @@ export default function DashboardPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
+  const [activities, setActivities] = useState<Activity[]>([]);
   const [businessName, setBusinessName] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const loadDashboard = useCallback(
     async (isActive: () => boolean) => {
-      setLoading(true);
-      setError("");
-
       try {
         // Guests use browser storage and do not need a Supabase account.
         if (!hasSupabaseConfig()) {
@@ -149,6 +155,7 @@ export default function DashboardPage() {
           setInvoices(data.invoices);
           setProposals(data.proposals);
           setClients(data.clients);
+          setActivities(data.activities);
           setBusinessName(data.businessName);
           return;
         }
@@ -178,6 +185,7 @@ export default function DashboardPage() {
           setInvoices(data.invoices);
           setProposals(data.proposals);
           setClients(data.clients);
+          setActivities(data.activities);
           setBusinessName(data.businessName);
           return;
         }
@@ -188,6 +196,7 @@ export default function DashboardPage() {
           proposalResult,
           clientResult,
           settingsResult,
+          activityResult,
         ] = await Promise.all([
           supabase
             .from("projects")
@@ -222,6 +231,12 @@ export default function DashboardPage() {
             .select("business_name")
             .eq("user_id", user.id)
             .maybeSingle(),
+
+          supabase
+            .from("activity_logs")
+            .select("id, entity_type, entity_id, action, description, created_at")
+            .order("created_at", { ascending: false })
+            .limit(8),
         ]);
 
         if (!isActive()) return;
@@ -232,6 +247,7 @@ export default function DashboardPage() {
           proposalResult,
           clientResult,
           settingsResult,
+          activityResult,
         ].find((result) => result.error);
 
         if (failedResult?.error) {
@@ -242,6 +258,7 @@ export default function DashboardPage() {
         setInvoices(invoiceResult.data ?? []);
         setProposals(proposalResult.data ?? []);
         setClients(clientResult.data ?? []);
+        setActivities(activityResult.data ?? []);
         setBusinessName(settingsResult.data?.business_name ?? "");
       } catch (err) {
         if (!isActive()) return;
@@ -263,7 +280,9 @@ export default function DashboardPage() {
   useEffect(() => {
     let active = true;
 
-    void loadDashboard(() => active);
+    void Promise.resolve().then(() => {
+      if (active) void loadDashboard(() => active);
+    });
 
     return () => {
       active = false;
@@ -601,6 +620,45 @@ export default function DashboardPage() {
         )}
       </section>
 
+      <section className="rounded-xl border border-border bg-white">
+        <div className="border-b border-border p-5">
+          <h2 className="font-semibold text-text-main">Recent activity</h2>
+          <p className="mt-1 text-xs text-text-secondary">Changes across your workspace</p>
+        </div>
+        {activities.length === 0 ? (
+          <p className="p-5 text-sm text-text-secondary">
+            Your workspace updates will appear here.
+          </p>
+        ) : (
+          <div className="divide-y divide-border">
+            {activities.map((activity) => {
+              const href = getActivityHref(activity);
+              const content = (
+                <div className="flex items-start justify-between gap-4 p-4">
+                  <div>
+                    <p className="text-sm font-medium text-text-main">{activity.description}</p>
+                    <p className="mt-1 text-xs capitalize text-text-secondary">
+                      {activity.entity_type.replaceAll("_", " ")} · {activity.action.replaceAll("_", " ")}
+                    </p>
+                  </div>
+                  <time className="shrink-0 text-xs text-text-secondary" dateTime={activity.created_at}>
+                    {formatDate(activity.created_at)}
+                  </time>
+                </div>
+              );
+
+              return href ? (
+                <Link key={activity.id} href={href} className="block hover:bg-surface-subtle">
+                  {content}
+                </Link>
+              ) : (
+                <div key={activity.id}>{content}</div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       <div className="grid gap-4 sm:grid-cols-2">
         <QuickLink
           href="/clients/new"
@@ -617,6 +675,18 @@ export default function DashboardPage() {
       </div>
     </div>
   );
+}
+
+function getActivityHref(activity: Activity): string | null {
+  if (!activity.entity_id) return null;
+  switch (activity.entity_type) {
+    case "client": return `/clients/${activity.entity_id}`;
+    case "project": return `/projects/${activity.entity_id}`;
+    case "invoice":
+    case "payment": return `/invoices/${activity.entity_id}`;
+    case "proposal": return `/proposals/${activity.entity_id}`;
+    default: return null;
+  }
 }
 
 function Metric({

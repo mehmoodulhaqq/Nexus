@@ -7,7 +7,7 @@ import {
   type FormEvent,
 } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/browser";
 import {
   getGuestRecord,
@@ -21,9 +21,10 @@ import {
   deleteGuestAttachment,
   getGuestAttachments,
   saveGuestAttachment,
-  type GuestAttachment,
 } from "@/lib/guest/attachments";
 import { createGuestId } from "@/lib/guest/storage";
+import { calculateProjectProgress } from "@/lib/calculations";
+import { recordWorkspaceActivity } from "@/lib/activity";
 import {
   ArrowLeft,
   Check,
@@ -90,6 +91,7 @@ function hasSupabaseConfig() {
 
 export default function ProjectDetailsPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const projectId = params.id;
 
   const [project, setProject] = useState<Project | null>(null);
@@ -98,6 +100,10 @@ export default function ProjectDetailsPage() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [taskTitle, setTaskTitle] = useState("");
   const [taskDueDate, setTaskDueDate] = useState("");
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editingTaskTitle, setEditingTaskTitle] = useState("");
+  const [editingTaskDueDate, setEditingTaskDueDate] = useState("");
+  const [editingTaskDescription, setEditingTaskDescription] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -108,8 +114,6 @@ export default function ProjectDetailsPage() {
     setError("");
 
     try {
-      let isRegisteredUser = false;
-
       if (hasSupabaseConfig()) {
         const supabase = createClient();
         const {
@@ -118,8 +122,6 @@ export default function ProjectDetailsPage() {
         } = await supabase.auth.getUser();
 
         if (authError) throw authError;
-        isRegisteredUser = Boolean(user);
-
         if (user) {
           const { data: projectData, error: projectError } = await supabase
             .from("projects")
@@ -293,6 +295,12 @@ export default function ProjectDetailsPage() {
 
           setProject(data as Project);
           setNotice("Project updated.");
+          void recordWorkspaceActivity({
+            entity_type: "project",
+            entity_id: projectId,
+            action: "updated",
+            description: `Updated project ${project.title}`,
+          });
           return;
         }
       }
@@ -305,6 +313,12 @@ export default function ProjectDetailsPage() {
       saveGuestRecord("projects", updatedProject);
       setProject(updatedProject as Project);
       setNotice("Project updated.");
+      void recordWorkspaceActivity({
+        entity_type: "project",
+        entity_id: projectId,
+        action: "updated",
+        description: `Updated project ${project.title}`,
+      });
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not update the project.",
@@ -312,6 +326,42 @@ export default function ProjectDetailsPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  async function persistTaskProgress(totalTasks: number, completedTasks: number) {
+    const progress = calculateProjectProgress(totalTasks, completedTasks);
+    const now = new Date().toISOString();
+    let savedToSupabase = false;
+
+    if (hasSupabaseConfig()) {
+      const supabase = createClient();
+      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+
+      if (user) {
+        const { error } = await supabase
+          .from("projects")
+          .update({ progress, updated_at: now })
+          .eq("id", projectId);
+        if (error) throw error;
+        savedToSupabase = true;
+      }
+    }
+
+    if (!savedToSupabase) {
+      const current = getGuestRecord("projects", projectId);
+      if (current) {
+        saveGuestRecord("projects", { ...current, progress, updated_at: now });
+      }
+    }
+
+    setProject((current) => current ? { ...current, progress } : current);
+    void recordWorkspaceActivity({
+      entity_type: "project",
+      entity_id: projectId,
+      action: "tasks_updated",
+      description: `Updated tasks on ${project?.title ?? "a project"}`,
+    });
   }
 
   async function addTask(event: FormEvent<HTMLFormElement>) {
@@ -385,6 +435,10 @@ export default function ProjectDetailsPage() {
 
       setTaskTitle("");
       setTaskDueDate("");
+      await persistTaskProgress(
+        tasks.length + 1,
+        tasks.filter((task) => task.status === "completed").length,
+      );
       await loadProject();
       setNotice("Task added.");
     } catch (err) {
@@ -393,7 +447,7 @@ export default function ProjectDetailsPage() {
   }
 
   async function updateTaskStatus(task: Task) {
-    const nextStatus =
+    const nextStatus: Task["status"] =
       task.status === "completed" ? "pending" : "completed";
     const now = new Date().toISOString();
 
@@ -444,60 +498,68 @@ export default function ProjectDetailsPage() {
 
       setTasks(updatedTasks);
 
-      const completedCount = updatedTasks.filter(
-        (item) => item.status === "completed",
-      ).length;
-
-      const progress =
-        updatedTasks.length === 0
-          ? 0
-          : Math.round((completedCount / updatedTasks.length) * 100);
-
-      await updateProject({} as Partial<
-        Pick<Project, "status" | "description" | "deadline">
-      >);
-
-      if (hasSupabaseConfig()) {
-        const supabase = createClient();
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-
-        if (user) {
-          const { error: progressError } = await supabase
-            .from("projects")
-            .update({ progress, updated_at: now })
-            .eq("id", projectId);
-
-          if (progressError) throw progressError;
-        } else {
-          const current = getGuestRecord("projects", projectId);
-          if (current) {
-            saveGuestRecord("projects", {
-              ...current,
-              progress,
-              updated_at: now,
-            });
-          }
-        }
-      } else {
-        const current = getGuestRecord("projects", projectId);
-        if (current) {
-          saveGuestRecord("projects", {
-            ...current,
-            progress,
-            updated_at: now,
-          });
-        }
-      }
-
-      setProject((current) =>
-        current ? { ...current, progress } : current,
-      );
+      const completedCount = updatedTasks.filter((item) => item.status === "completed").length;
+      await persistTaskProgress(updatedTasks.length, completedCount);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not update the task.",
       );
+    }
+  }
+
+  async function saveTaskEdits(event: FormEvent<HTMLFormElement>, task: Task) {
+    event.preventDefault();
+    if (!editingTaskTitle.trim()) {
+      setError("Task title is required.");
+      return;
+    }
+
+    const updatedTask = {
+      ...task,
+      title: editingTaskTitle.trim(),
+      description: editingTaskDescription.trim() || null,
+      due_date: editingTaskDueDate || null,
+      updated_at: new Date().toISOString(),
+    };
+
+    try {
+      let savedToSupabase = false;
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+        const { data: { user }, error: authError } = await supabase.auth.getUser();
+        if (authError) throw authError;
+
+        if (user) {
+          const { error: updateError } = await supabase
+            .from("project_tasks")
+            .update({
+              title: updatedTask.title,
+              description: updatedTask.description,
+              due_date: updatedTask.due_date,
+              updated_at: updatedTask.updated_at,
+            })
+            .eq("id", task.id);
+          if (updateError) throw updateError;
+          savedToSupabase = true;
+        }
+      }
+
+      if (!savedToSupabase) {
+        saveGuestRecord("project_tasks", updatedTask as GuestRecord<"project_tasks">);
+      }
+
+      setTasks((current) => current.map((item) => item.id === task.id ? updatedTask : item));
+      setEditingTaskId(null);
+      setNotice("Task updated.");
+      setError("");
+      void recordWorkspaceActivity({
+        entity_type: "project",
+        entity_id: projectId,
+        action: "task_updated",
+        description: `Updated a task on ${project?.title ?? "a project"}`,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update this task.");
     }
   }
 
@@ -531,62 +593,85 @@ export default function ProjectDetailsPage() {
       const updatedTasks = tasks.filter((task) => task.id !== taskId);
       setTasks(updatedTasks);
 
-      const completedCount = updatedTasks.filter(
-        (task) => task.status === "completed",
-      ).length;
-
-      const progress =
-        updatedTasks.length === 0
-          ? 0
-          : Math.round((completedCount / updatedTasks.length) * 100);
-
-      if (hasSupabaseConfig()) {
-        const supabase = createClient();
-        const {
-          data: { user },
-          error: authError,
-        } = await supabase.auth.getUser();
-
-        if (authError) throw authError;
-
-        if (user) {
-          const { error: progressError } = await supabase
-            .from("projects")
-            .update({
-              progress,
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", projectId);
-
-          if (progressError) throw progressError;
-        } else {
-          const current = getGuestRecord("projects", projectId);
-          if (current) {
-            saveGuestRecord("projects", {
-              ...current,
-              progress,
-              updated_at: new Date().toISOString(),
-            });
-          }
-        }
-      } else {
-        const current = getGuestRecord("projects", projectId);
-        if (current) {
-          saveGuestRecord("projects", {
-            ...current,
-            progress,
-            updated_at: new Date().toISOString(),
-          });
-        }
-      }
-
-      setProject((current) =>
-        current ? { ...current, progress } : current,
-      );
+      const completedCount = updatedTasks.filter((task) => task.status === "completed").length;
+      await persistTaskProgress(updatedTasks.length, completedCount);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not delete the task.",
       );
+    }
+  }
+
+  async function deleteProject() {
+    if (!project || !window.confirm(`Delete project "${project.title}"? Linked invoices and proposals will remain with this project unlinked.`)) return;
+
+    setError("");
+    try {
+      let deletedFromSupabase = false;
+      if (hasSupabaseConfig()) {
+        const supabase = createClient();
+        const { data: { user }, error: authError } = await supabase.auth.getUser();
+        if (authError) throw authError;
+
+        if (user) {
+          const { data: files, error: filesError } = await supabase
+            .from("project_attachments")
+            .select("file_path")
+            .eq("project_id", projectId);
+          if (filesError) throw filesError;
+
+          const { error: deleteError } = await supabase
+            .from("projects")
+            .delete()
+            .eq("id", projectId);
+          if (deleteError) throw deleteError;
+          deletedFromSupabase = true;
+
+          const paths = (files ?? []).map((file) => file.file_path);
+          if (paths.length) {
+            const { error: storageError } = await supabase.storage
+              .from("nexus-files")
+              .remove(paths);
+            if (storageError) console.warn("Could not remove project files from storage.", storageError);
+          }
+        }
+      }
+
+      if (!deletedFromSupabase) {
+        const guestAttachments = getGuestRecords("project_attachments")
+          .filter((attachment) => attachment.project_id === projectId);
+        for (const attachment of guestAttachments) {
+          await deleteGuestAttachment(attachment.file_path);
+        }
+        for (const attachment of guestAttachments) {
+          deleteGuestRecord("project_attachments", attachment.id);
+        }
+        for (const task of getGuestRecords("project_tasks")) {
+          if (task.project_id === projectId) deleteGuestRecord("project_tasks", task.id);
+        }
+        for (const invoice of getGuestRecords("invoices")) {
+          if (invoice.project_id === projectId) {
+            saveGuestRecord("invoices", { ...invoice, project_id: null, updated_at: new Date().toISOString() });
+          }
+        }
+        for (const proposal of getGuestRecords("proposals")) {
+          if (proposal.project_id === projectId) {
+            saveGuestRecord("proposals", { ...proposal, project_id: null, updated_at: new Date().toISOString() });
+          }
+        }
+        deleteGuestRecord("projects", projectId);
+      }
+
+      void recordWorkspaceActivity({
+        entity_type: "project",
+        entity_id: null,
+        action: "deleted",
+        description: `Deleted project ${project.title}`,
+      });
+      router.replace("/projects");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete this project.");
     }
   }
 
@@ -744,6 +829,7 @@ export default function ProjectDetailsPage() {
             </p>
           </div>
 
+          <div className="flex items-center gap-2">
           <select
             value={project.status}
             disabled={saving}
@@ -759,6 +845,14 @@ export default function ProjectDetailsPage() {
             <option value="completed">Completed</option>
             <option value="cancelled">Cancelled</option>
           </select>
+          <button
+            type="button"
+            onClick={() => void deleteProject()}
+            className="inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2.5 text-sm font-medium text-danger hover:bg-red-50"
+          >
+            <Trash2 size={15} /> Delete project
+          </button>
+          </div>
         </div>
       </div>
 
@@ -925,48 +1019,58 @@ export default function ProjectDetailsPage() {
               {tasks.map((task) => (
                 <div
                   key={task.id}
-                  className="flex items-start gap-3 rounded-lg border border-border p-3"
+                  className="rounded-lg border border-border p-3"
                 >
-                  <button
-                    onClick={() => void updateTaskStatus(task)}
-                    aria-label={
-                      task.status === "completed"
-                        ? "Mark task incomplete"
-                        : "Complete task"
-                    }
-                    className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded border ${
-                      task.status === "completed"
-                        ? "border-primary bg-primary text-white"
-                        : "border-border text-transparent"
-                    }`}
-                  >
-                    <Check size={13} />
-                  </button>
-
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className={`text-sm font-medium ${
-                        task.status === "completed"
-                          ? "text-text-secondary line-through"
-                          : "text-text-main"
-                      }`}
-                    >
-                      {task.title}
-                    </p>
-                    {task.due_date && (
-                      <p className="mt-1 text-xs text-text-secondary">
-                        Due {task.due_date}
-                      </p>
-                    )}
-                  </div>
-
-                  <button
-                    onClick={() => void deleteTask(task.id)}
-                    aria-label="Delete task"
-                    className="text-text-secondary hover:text-danger"
-                  >
-                    <Trash2 size={15} />
-                  </button>
+                  {editingTaskId === task.id ? (
+                    <form onSubmit={(event) => void saveTaskEdits(event, task)} className="grid gap-3 sm:grid-cols-2">
+                      <input aria-label="Task title" required value={editingTaskTitle} onChange={(event) => setEditingTaskTitle(event.target.value)} className={inputClass} />
+                      <input aria-label="Task due date" type="date" value={editingTaskDueDate} onChange={(event) => setEditingTaskDueDate(event.target.value)} className={inputClass} />
+                      <textarea aria-label="Task description" rows={2} value={editingTaskDescription} onChange={(event) => setEditingTaskDescription(event.target.value)} className={`${inputClass} sm:col-span-2`} />
+                      <div className="flex gap-2 sm:col-span-2">
+                        <button type="submit" className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white">Save</button>
+                        <button type="button" onClick={() => setEditingTaskId(null)} className="rounded-lg border border-border px-3 py-2 text-sm">Cancel</button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="flex items-start gap-3">
+                      <button
+                        type="button"
+                        onClick={() => void updateTaskStatus(task)}
+                        aria-label={task.status === "completed" ? "Mark task incomplete" : "Complete task"}
+                        className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded border ${task.status === "completed" ? "border-primary bg-primary text-white" : "border-border text-transparent"}`}
+                      >
+                        <Check size={13} />
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <p className={`text-sm font-medium ${task.status === "completed" ? "text-text-secondary line-through" : "text-text-main"}`}>
+                          {task.title}
+                        </p>
+                        {task.description && <p className="mt-1 text-xs text-text-secondary">{task.description}</p>}
+                        {task.due_date && <p className="mt-1 text-xs text-text-secondary">Due {task.due_date}</p>}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingTaskId(task.id);
+                          setEditingTaskTitle(task.title);
+                          setEditingTaskDueDate(task.due_date ?? "");
+                          setEditingTaskDescription(task.description ?? "");
+                        }}
+                        aria-label="Edit task"
+                        className="text-xs text-text-secondary hover:text-primary"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void deleteTask(task.id)}
+                        aria-label="Delete task"
+                        className="text-text-secondary hover:text-danger"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

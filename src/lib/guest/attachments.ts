@@ -114,9 +114,14 @@ export async function saveGuestAttachment(
 
     await waitForTransaction(transaction);
 
-    const { blob: _blob, ...metadata } = attachment;
-
-    return metadata;
+    return {
+      id: attachment.id,
+      fileName: attachment.fileName,
+      fileType: attachment.fileType,
+      fileSize: attachment.fileSize,
+      projectId: attachment.projectId,
+      createdAt: attachment.createdAt,
+    };
   } finally {
     database.close();
   }
@@ -204,7 +209,14 @@ export async function getGuestAttachments(
           ? true
           : item.projectId === projectId,
       )
-      .map(({ blob: _blob, ...metadata }) => metadata)
+      .map((item) => ({
+        id: item.id,
+        fileName: item.fileName,
+        fileType: item.fileType,
+        fileSize: item.fileSize,
+        projectId: item.projectId,
+        createdAt: item.createdAt,
+      }))
       .sort(
         (a, b) =>
           new Date(b.createdAt).getTime() -

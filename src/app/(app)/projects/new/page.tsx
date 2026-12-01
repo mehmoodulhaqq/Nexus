@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/browser";
+import { recordWorkspaceActivity } from "@/lib/activity";
 import {
   createGuestId,
 } from "@/lib/guest/storage";
@@ -180,6 +181,8 @@ export default function NewProjectPage() {
 
           if (insertError) throw insertError;
 
+          void recordWorkspaceActivity({ entity_type: "project", entity_id: data.id, action: "created", description: `Created project ${title}` });
+
           router.push(`/projects/${data.id}`);
           router.refresh();
           return;
@@ -207,6 +210,7 @@ export default function NewProjectPage() {
       } as GuestRecord<"projects">;
 
       saveGuestRecord("projects", guestProject);
+      void recordWorkspaceActivity({ entity_type: "project", entity_id: projectId, action: "created", description: `Created project ${title}` });
 
       router.push(`/projects/${projectId}`);
       router.refresh();

@@ -11,11 +11,12 @@ import {
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/browser";
+import { recordWorkspaceActivity } from "@/lib/activity";
 import {
-  createGuestId,
   getGuestRecords,
   saveGuestRecord,
 } from "@/lib/guest/database";
+import { createGuestId } from "@/lib/guest/storage";
 import { Button, StatusBadge } from "@/components/shared-ui";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import type { Json, Tables } from "@/types/database";
@@ -226,6 +227,12 @@ export default function ProposalDetailsPage() {
           ? "Proposal marked as sent. No email was sent."
           : `Proposal marked as ${status}.`,
       );
+      void recordWorkspaceActivity({
+        entity_type: "proposal",
+        entity_id: proposalId,
+        action: "status_updated",
+        description: `Marked proposal ${proposal.proposal_number} as ${status}`,
+      });
     } catch (err) {
       setError(
         err instanceof Error
@@ -282,7 +289,7 @@ export default function ProposalDetailsPage() {
         .filter(Boolean)
         .join("\n\n");
 
-      let projectId: string;
+      let projectId: string | undefined;
 
       if (!useGuestStorage) {
         const supabase = createClient();
@@ -372,6 +379,10 @@ export default function ProposalDetailsPage() {
 
         saveGuestRecord("proposals", updatedProposal);
         setProposal(updatedProposal);
+      }
+
+      if (!projectId) {
+        throw new Error("Could not determine the new project ID.");
       }
 
       router.push(`/projects/${projectId}`);
@@ -702,6 +713,12 @@ export default function ProposalDetailsPage() {
         </p>
 
         <div className="mt-5 flex flex-wrap gap-3">
+          <Link
+            href={`/proposals/${proposalId}/edit`}
+            className="inline-flex items-center rounded-lg border border-border px-4 py-2.5 text-sm font-semibold text-text-main hover:bg-gray-50"
+          >
+            Edit proposal
+          </Link>
           {proposal.status === "draft" && (
             <Button
               onClick={() => updateStatus("sent")}

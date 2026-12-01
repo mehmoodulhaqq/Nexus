@@ -257,17 +257,17 @@ export interface ActivityLog {
 
 // Supabase table definitions
 
+type Simplify<T> = { [Key in keyof T]: T[Key] };
+
 type TableDefinition<
   Row,
   RequiredInsertKeys extends keyof Row,
 > = {
-  Row: Row & Record<string, unknown>;
-  Insert: (
-    Pick<Row, RequiredInsertKeys> &
-    Partial<Omit<Row, RequiredInsertKeys>>
-  ) &
-    Record<string, unknown>;
-  Update: Partial<Row> & Record<string, unknown>;
+  Row: Simplify<Row>;
+  Insert: Simplify<
+    Pick<Row, RequiredInsertKeys> & Partial<Omit<Row, RequiredInsertKeys>>
+  >;
+  Update: Simplify<Partial<Row>>;
   Relationships: [];
 };
 

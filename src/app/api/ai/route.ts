@@ -6,7 +6,6 @@ import {
   type AIHistoryMessage,
 } from "@/lib/ai";
 
-export const runtime = "nodejs";
 export const maxDuration = 30;
 
 type AIContextType = "client" | "project" | "invoice" | "proposal";
@@ -15,6 +14,46 @@ type GuestHistoryMessage = {
   role: "user" | "assistant";
   content: string;
 };
+
+const MAX_REQUEST_BYTES = 256 * 1024;
+const GUEST_RATE_WINDOW_MS = 60_000;
+const GUEST_RATE_LIMIT = 8;
+const guestRequestCounts = new Map<string, { count: number; resetAt: number }>();
+
+function getGuestRateLimitKey(request: Request): string {
+  return (
+    request.headers.get("x-real-ip")?.trim() ||
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    "unknown"
+  );
+}
+
+function takeGuestRequest(request: Request): { allowed: boolean; retryAfter: number } {
+  const now = Date.now();
+  const key = getGuestRateLimitKey(request);
+  const current = guestRequestCounts.get(key);
+
+  if (!current || current.resetAt <= now) {
+    guestRequestCounts.set(key, { count: 1, resetAt: now + GUEST_RATE_WINDOW_MS });
+    return { allowed: true, retryAfter: 0 };
+  }
+
+  if (current.count >= GUEST_RATE_LIMIT) {
+    return {
+      allowed: false,
+      retryAfter: Math.max(1, Math.ceil((current.resetAt - now) / 1000)),
+    };
+  }
+
+  current.count += 1;
+  if (guestRequestCounts.size > 10_000) {
+    for (const [entryKey, entry] of guestRequestCounts) {
+      if (entry.resetAt <= now) guestRequestCounts.delete(entryKey);
+    }
+  }
+
+  return { allowed: true, retryAfter: 0 };
+}
 
 function getGuestHistory(body: unknown): AIHistoryMessage[] {
   if (
@@ -119,7 +158,23 @@ async function loadWorkspaceContext(
 
 export async function POST(request: Request) {
   try {
-    const body: unknown = await request.json();
+    const advertisedLength = Number(request.headers.get("content-length") || 0);
+    if (advertisedLength > MAX_REQUEST_BYTES) {
+      return NextResponse.json({ error: "Request is too large." }, { status: 413 });
+    }
+
+    const rawBody = await request.text();
+    if (new TextEncoder().encode(rawBody).byteLength > MAX_REQUEST_BYTES) {
+      return NextResponse.json({ error: "Request is too large." }, { status: 413 });
+    }
+
+    let body: unknown;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON request." }, { status: 400 });
+    }
+
     const validation = aiMessageSchema.safeParse(body);
 
     if (!validation.success) {
@@ -141,14 +196,28 @@ export async function POST(request: Request) {
       context_id,
     } = validation.data;
 
-    const supabase = await createClient();
-
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const hasSupabaseConfig = Boolean(
+      process.env.NEXT_PUBLIC_SUPABASE_URL &&
+        process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    );
+    const supabase = hasSupabaseConfig ? await createClient() : null;
+    const user = supabase
+      ? (await supabase.auth.getUser()).data.user
+      : null;
 
     // Guest requests do not create or access Supabase records.
     if (!user) {
+      const limit = takeGuestRequest(request);
+      if (!limit.allowed) {
+        return NextResponse.json(
+          { error: "Too many AI requests. Please try again shortly." },
+          {
+            status: 429,
+            headers: { "Retry-After": String(limit.retryAfter) },
+          },
+        );
+      }
+
       const history = getGuestHistory(body);
 
       let answer: string;
@@ -179,6 +248,13 @@ export async function POST(request: Request) {
         conversation_id: null,
         message: answer,
       });
+    }
+
+    if (!supabase) {
+      return NextResponse.json(
+        { error: "Authentication services are unavailable." },
+        { status: 503 },
+      );
     }
 
     // Registered-user conversation handling.

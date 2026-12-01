@@ -136,10 +136,17 @@ async function migrateTable(
     return 0;
   }
 
-  const rows = records.map((record) => ({
-    ...record,
-    user_id: userId,
-  }));
+  const rows = records.map((record) => {
+    if (table === "business_settings") {
+      // The local settings record has a non-UUID sentinel ID. Let Postgres
+      // generate the registered UUID while preserving the user-scoped upsert.
+      const registeredSettings = { ...record };
+      delete registeredSettings.id;
+      return { ...registeredSettings, user_id: userId };
+    }
+
+    return { ...record, user_id: userId };
+  });
 
   const conflictColumn =
     table === "business_settings" ? "user_id" : "id";

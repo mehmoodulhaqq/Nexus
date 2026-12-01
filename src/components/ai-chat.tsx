@@ -221,7 +221,7 @@ export default function AIChat() {
   }, []);
 
   useEffect(() => {
-    void loadConversations();
+    void Promise.resolve().then(() => loadConversations());
   }, [loadConversations]);
 
   useEffect(() => {
@@ -510,7 +510,7 @@ export default function AIChat() {
                   <button
                     type="button"
                     onClick={() => openConversation(conversation)}
-                    disabled={sending}
+                    disabled={sending || loadingConversations}
                     className="min-w-0 flex-1 px-3 py-2.5 text-left"
                   >
                     <div className="flex items-center gap-2">
@@ -719,14 +719,14 @@ export default function AIChat() {
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
                 onKeyDown={handleKeyDown}
-                disabled={sending}
+                disabled={sending || loadingConversations}
                 placeholder="Message Nexus AI..."
                 className="max-h-36 min-h-10 resize-none border-0 bg-transparent py-2 shadow-none focus:border-0 focus:ring-0"
               />
 
               <button
                 type="submit"
-                disabled={!input.trim() || sending}
+                disabled={!input.trim() || sending || loadingConversations}
                 aria-label="Send message"
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-white transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-40"
               >

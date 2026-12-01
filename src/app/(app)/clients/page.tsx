@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/browser";
+import { recordWorkspaceActivity } from "@/lib/activity";
 import { getGuestRecords, deleteGuestRecord } from "@/lib/guest/database";
 import type { Tables } from "@/types/database";
 import { Plus, Search, Users, Trash2, ArrowUpRight } from "lucide-react";
@@ -106,6 +107,7 @@ export default function ClientsPage() {
     );
 
     if (!confirmed) return;
+    const clientName = clients.find((client) => client.id === id)?.name ?? "client";
 
     try {
       let isGuest = true;
@@ -155,6 +157,12 @@ export default function ClientsPage() {
       setClients((current) =>
         current.filter((client) => client.id !== id),
       );
+      void recordWorkspaceActivity({
+        entity_type: "client",
+        entity_id: id,
+        action: "deleted",
+        description: `Deleted client ${clientName}`,
+      });
       setError("");
     } catch (err) {
       setError(

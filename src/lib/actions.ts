@@ -2,6 +2,13 @@
 
 import { createClient } from "@/lib/supabase/server";
 
+function hasSupabaseConfig() {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
+
 export interface ConversationSummary {
   id: string;
   title: string;
@@ -20,6 +27,14 @@ export interface ConversationMessage {
 }
 
 export async function getAIConversations() {
+  if (!hasSupabaseConfig()) {
+    return {
+      success: true as const,
+      guest: true as const,
+      data: [] as ConversationSummary[],
+    };
+  }
+
   const supabase = await createClient();
 
   const {
@@ -66,6 +81,15 @@ export async function getAIConversationMessages(
     return {
       success: false as const,
       error: "Conversation ID is required.",
+      data: [] as ConversationMessage[],
+    };
+  }
+
+  if (!hasSupabaseConfig()) {
+    return {
+      success: false as const,
+      guest: true as const,
+      error: "Guest conversations are stored in this browser.",
       data: [] as ConversationMessage[],
     };
   }
@@ -131,6 +155,14 @@ export async function deleteAIConversation(
     return {
       success: false as const,
       error: "Conversation ID is required.",
+    };
+  }
+
+  if (!hasSupabaseConfig()) {
+    return {
+      success: false as const,
+      guest: true as const,
+      error: "Guest conversations must be deleted in the browser.",
     };
   }
 
