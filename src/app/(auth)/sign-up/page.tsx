@@ -4,17 +4,14 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/browser";
 
-const supabase = createClient();
+import { createClient } from "@/lib/supabase/browser";
+import { migrateGuestWorkspace } from "@/lib/guest/migrate";
+import { writeGuestValue } from "@/lib/guest/storage";
 
 function GoogleIcon() {
   return (
-    <svg
-      viewBox="0 0 48 48"
-      aria-hidden="true"
-      className="h-5 w-5"
-    >
+    <svg viewBox="0 0 48 48" aria-hidden="true" className="h-5 w-5">
       <path
         fill="#FFC107"
         d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.7c3.9-3.6 6-8.8 6-15Z"
@@ -60,52 +57,12 @@ export default function SignUpPage() {
     setLoading(true);
 
     try {
-      // Check whether the visitor already has a guest session.
-      const {
-        data: { user },
-        error: userError,
-      } = await supabase.auth.getUser();
+      const supabase = createClient();
 
-      if (userError) {
-        throw userError;
-      }
+      // Mark this signup as the user's explicit choice to preserve
+      // and transfer their current browser guest workspace.
+      writeGuestValue("migration-pending", true);
 
-      if (user?.is_anonymous) {
-        // Upgrade the existing guest account.
-        // This preserves the user's Supabase ID and workspace data.
-        const { data, error: updateError } =
-          await supabase.auth.updateUser(
-  {
-    email: email.trim(),
-    password,
-    data: {
-      full_name: name.trim(),
-    },
-  },
-  {
-    emailRedirectTo: emailRedirectTo(),
-  },
-);
-
-        if (updateError) {
-          throw updateError;
-        }
-
-        // Email verification may be required.
-        if (!data.user?.email_confirmed_at) {
-          setCanResend(true);
-          setMessage(
-            "Your account details have been saved. Please check your email to confirm your address.",
-          );
-          return;
-        }
-
-        router.replace("/dashboard");
-        router.refresh();
-        return;
-      }
-
-      // Normal registration for visitors without a guest session.
       const { data, error: signUpError } =
         await supabase.auth.signUp({
           email: email.trim(),
@@ -118,11 +75,16 @@ export default function SignUpPage() {
           },
         });
 
-      if (signUpError) {
-        throw signUpError;
-      }
+      if (signUpError) throw signUpError;
 
-      if (data.session) {
+      if (data.session && data.user) {
+        await migrateGuestWorkspace(supabase, data.user.id);
+
+        const { removeGuestValue } = await import(
+          "@/lib/guest/storage"
+        );
+        removeGuestValue("migration-pending");
+
         router.replace("/dashboard");
         router.refresh();
         return;
@@ -130,7 +92,7 @@ export default function SignUpPage() {
 
       setCanResend(true);
       setMessage(
-        "Your account has been created. Please check your inbox and confirm your email address before signing in.",
+        "Your account has been created. Please confirm your email. Your guest workspace will remain saved in this browser until you sign in.",
       );
     } catch (err) {
       setError(
@@ -149,23 +111,11 @@ export default function SignUpPage() {
     setGoogleLoading(true);
 
     try {
-      // Google OAuth does not automatically upgrade an anonymous user.
-      // Do not silently replace the guest session and lose its workspace.
-      const {
-        data: { user },
-        error: userError,
-      } = await supabase.auth.getUser();
+      const supabase = createClient();
 
-      if (userError) {
-        throw userError;
-      }
-
-      if (user?.is_anonymous) {
-        setError(
-          "Google sign-up cannot safely upgrade your guest workspace yet. Please use email and password to preserve your existing data.",
-        );
-        return;
-      }
+      // Google OAuth creates a regular account. The callback flow
+      // will need to complete any pending guest migration.
+      writeGuestValue("migration-pending", true);
 
       const { error: oauthError } =
         await supabase.auth.signInWithOAuth({
@@ -179,9 +129,7 @@ export default function SignUpPage() {
           },
         });
 
-      if (oauthError) {
-        throw oauthError;
-      }
+      if (oauthError) throw oauthError;
     } catch (err) {
       setError(
         err instanceof Error
@@ -198,6 +146,8 @@ export default function SignUpPage() {
     setResending(true);
 
     try {
+      const supabase = createClient();
+
       const { error: resendError } = await supabase.auth.resend({
         type: "signup",
         email: email.trim(),
@@ -206,9 +156,7 @@ export default function SignUpPage() {
         },
       });
 
-      if (resendError) {
-        throw resendError;
-      }
+      if (resendError) throw resendError;
 
       setMessage(
         "A new verification email has been requested. Please check your inbox.",
@@ -240,8 +188,8 @@ export default function SignUpPage() {
 
           <p className="mt-2 text-sm text-text-secondary">
             Set up your private business workspace with Nexus.
-            Already using Nexus as a guest? Your existing workspace
-            will stay connected when you register with email.
+            Your current guest workspace can be transferred when
+            you create an account.
           </p>
         </div>
 
@@ -267,13 +215,9 @@ export default function SignUpPage() {
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <div>
-            <label
-              htmlFor="name"
-              className="mb-2 block text-sm font-medium"
-            >
+            <label htmlFor="name" className="mb-2 block text-sm font-medium">
               Your name
             </label>
-
             <input
               id="name"
               required
@@ -287,13 +231,9 @@ export default function SignUpPage() {
           </div>
 
           <div>
-            <label
-              htmlFor="email"
-              className="mb-2 block text-sm font-medium"
-            >
+            <label htmlFor="email" className="mb-2 block text-sm font-medium">
               Email address
             </label>
-
             <input
               id="email"
               type="email"
@@ -314,7 +254,6 @@ export default function SignUpPage() {
             >
               Password
             </label>
-
             <input
               id="password"
               type="password"

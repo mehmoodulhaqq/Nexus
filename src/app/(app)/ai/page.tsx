@@ -20,6 +20,7 @@ export default function AIPage() {
               AI Assistant
             </h1>
           </div>
+
           <p className="mt-1 text-sm text-text-secondary">
             Get help with proposals, invoices, client communication, and project planning.
           </p>
@@ -27,9 +28,14 @@ export default function AIPage() {
 
         <div className="flex items-center gap-2 text-xs text-text-secondary">
           <ShieldCheck size={16} className="text-success" />
-          Your conversations are private to your account
+          Your conversations stay private
         </div>
       </div>
+
+      <p className="text-xs text-text-secondary">
+        Guest conversations are stored in this browser. When you sign in,
+        your conversations are stored with your account.
+      </p>
 
       <AIChat />
     </div>

@@ -4,17 +4,17 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/browser";
 
-const supabase = createClient();
+import { createClient } from "@/lib/supabase/browser";
+import { migrateGuestWorkspace } from "@/lib/guest/migrate";
+import {
+  readGuestValue,
+  removeGuestValue,
+} from "@/lib/guest/storage";
 
 function GoogleIcon() {
   return (
-    <svg
-      viewBox="0 0 48 48"
-      aria-hidden="true"
-      className="h-5 w-5"
-    >
+    <svg viewBox="0 0 48 48" aria-hidden="true" className="h-5 w-5">
       <path
         fill="#FFC107"
         d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.7c3.9-3.6 6-8.8 6-15Z"
@@ -44,42 +44,39 @@ export default function SignInPage() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
-  async function hasGuestSession() {
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
+  async function migratePendingGuestData(
+    supabase: ReturnType<typeof createClient>,
+    userId: string,
+  ) {
+    const migrationPending = readGuestValue(
+      "migration-pending",
+      false,
+    );
 
-    if (userError) {
-      throw userError;
-    }
+    if (!migrationPending) return;
 
-    return Boolean(user?.is_anonymous);
+    await migrateGuestWorkspace(supabase, userId);
+    removeGuestValue("migration-pending");
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
     setError("");
     setLoading(true);
 
     try {
-      // Protect an existing guest workspace.
-      if (await hasGuestSession()) {
-        setError(
-          "You are currently using a guest workspace. To protect your existing data, please create an account from the sign-up page first. Signing into another account is not supported from an active guest session yet.",
-        );
-        return;
-      }
+      const supabase = createClient();
 
-      const { error: signInError } =
+      const { data, error: signInError } =
         await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
         });
 
-      if (signInError) {
-        throw signInError;
+      if (signInError) throw signInError;
+
+      if (data.user) {
+        await migratePendingGuestData(supabase, data.user.id);
       }
 
       router.replace("/dashboard");
@@ -100,13 +97,7 @@ export default function SignInPage() {
     setGoogleLoading(true);
 
     try {
-      // Do not replace an active guest session with another identity.
-      if (await hasGuestSession()) {
-        setError(
-          "You are currently using a guest workspace. Please create an account using email and password first so your existing data remains connected.",
-        );
-        return;
-      }
+      const supabase = createClient();
 
       const { error: oauthError } =
         await supabase.auth.signInWithOAuth({
@@ -120,9 +111,7 @@ export default function SignInPage() {
           },
         });
 
-      if (oauthError) {
-        throw oauthError;
-      }
+      if (oauthError) throw oauthError;
     } catch (err) {
       setError(
         err instanceof Error
@@ -159,9 +148,7 @@ export default function SignInPage() {
           className="flex w-full items-center justify-center gap-3 rounded-lg border border-border bg-white px-4 py-3 text-sm font-semibold text-text-main transition hover:bg-[#FAF9FD] disabled:cursor-not-allowed disabled:opacity-60"
         >
           <GoogleIcon />
-          {googleLoading
-            ? "Connecting to Google..."
-            : "Continue with Google"}
+          {googleLoading ? "Connecting to Google..." : "Continue with Google"}
         </button>
 
         <div className="my-6 flex items-center gap-3">
@@ -174,13 +161,9 @@ export default function SignInPage() {
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <div>
-            <label
-              htmlFor="email"
-              className="mb-2 block text-sm font-medium"
-            >
+            <label htmlFor="email" className="mb-2 block text-sm font-medium">
               Email address
             </label>
-
             <input
               id="email"
               type="email"
@@ -202,7 +185,6 @@ export default function SignInPage() {
               >
                 Password
               </label>
-
               <Link
                 href="/forgot-password"
                 className="text-xs font-medium text-primary hover:underline"
@@ -230,7 +212,6 @@ export default function SignInPage() {
               className="rounded-lg bg-red-50 p-3 text-sm text-danger"
             >
               {error}
-
               <p className="mt-2">
                 <Link
                   href="/sign-up"
