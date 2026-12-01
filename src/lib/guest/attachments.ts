@@ -246,6 +246,31 @@ export async function deleteGuestAttachment(
   }
 }
 
+export async function deleteGuestAttachments(
+  ids: string[],
+): Promise<void> {
+  if (ids.length === 0) return;
+
+  const database = await openDatabase();
+
+  try {
+    const transaction = database.transaction(
+      STORE_NAME,
+      "readwrite",
+    );
+    const completion = waitForTransaction(transaction);
+    const store = transaction.objectStore(STORE_NAME);
+
+    for (const id of ids) {
+      store.delete(id);
+    }
+
+    await completion;
+  } finally {
+    database.close();
+  }
+}
+
 export async function createGuestAttachmentUrl(
   id: string,
 ): Promise<string | null> {

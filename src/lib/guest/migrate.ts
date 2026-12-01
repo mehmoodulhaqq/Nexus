@@ -11,7 +11,7 @@ import {
 import {
   getGuestAttachment,
   getGuestAttachments,
-  deleteGuestAttachment,
+  deleteGuestAttachments,
 } from "@/lib/guest/attachments";
 
 import {
@@ -120,8 +120,6 @@ async function uploadGuestAttachments(
       );
     }
 
-    // Keep the local blob until its Storage object and metadata both exist.
-    await deleteGuestAttachment(attachment.file_path);
     uploadedCount++;
   }
 
@@ -286,8 +284,13 @@ export async function migrateGuestWorkspace(
 
   migratedRecords += attachmentRecords.length;
 
-  // Keep the guest database and profile until every record has migrated.
-  // Each attachment blob is removed immediately after its own successful upload.
+  // Preserve every local blob until all files and their metadata have migrated.
+  // The IndexedDB transaction removes all IDs together or leaves them all intact.
+  await deleteGuestAttachments(
+    localAttachments.map((attachment) => attachment.id),
+  );
+
+  // Clear the remaining guest workspace only after attachment cleanup succeeds.
   clearGuestDatabase();
   removeGuestValue("profile");
 
