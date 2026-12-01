@@ -121,7 +121,7 @@ export default function SignInPage() {
           type="button"
           onClick={handleGoogleSignIn}
           disabled={busy}
-          className="flex w-full items-center justify-center gap-3 rounded-lg border border-border bg-white px-4 py-3 text-sm font-semibold text-text-main transition hover:bg-[#FAF9FD] disabled:cursor-not-allowed disabled:opacity-60"
+          className="flex w-full items-center justify-center gap-3 rounded-lg border border-border bg-white px-4 py-3 text-sm font-semibold text-text-main transition hover:bg-[#FAF8FF] disabled:cursor-not-allowed disabled:opacity-60"
         >
           <GoogleIcon />
           {googleLoading ? "Connecting to Google..." : "Continue with Google"}

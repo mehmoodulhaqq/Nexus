@@ -1,3 +1,4 @@
+
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
@@ -6,6 +7,17 @@ function hasSupabaseConfig() {
   return Boolean(
     process.env.NEXT_PUBLIC_SUPABASE_URL &&
       process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
+
+function isMissingSession(error: {
+  name?: string;
+  message?: string;
+}) {
+  return (
+    error.name === "AuthSessionMissingError" ||
+    error.message?.toLowerCase().includes("auth session missing") ||
+    error.message?.toLowerCase().includes("session_not_found")
   );
 }
 
@@ -42,7 +54,15 @@ export async function getAIConversations() {
     error: authError,
   } = await supabase.auth.getUser();
 
-  if (authError || !user) {
+  if (authError && !isMissingSession(authError)) {
+    return {
+      success: false as const,
+      error: authError.message,
+      data: [] as ConversationSummary[],
+    };
+  }
+
+  if (!user) {
     return {
       success: true as const,
       guest: true as const,
@@ -101,7 +121,15 @@ export async function getAIConversationMessages(
     error: authError,
   } = await supabase.auth.getUser();
 
-  if (authError || !user) {
+  if (authError && !isMissingSession(authError)) {
+    return {
+      success: false as const,
+      error: authError.message,
+      data: [] as ConversationMessage[],
+    };
+  }
+
+  if (!user) {
     return {
       success: false as const,
       guest: true as const,
@@ -173,7 +201,14 @@ export async function deleteAIConversation(
     error: authError,
   } = await supabase.auth.getUser();
 
-  if (authError || !user) {
+  if (authError && !isMissingSession(authError)) {
+    return {
+      success: false as const,
+      error: authError.message,
+    };
+  }
+
+  if (!user) {
     return {
       success: false as const,
       guest: true as const,

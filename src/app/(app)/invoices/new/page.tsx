@@ -65,6 +65,17 @@ function hasSupabaseConfig() {
   );
 }
 
+function isMissingSession(error: {
+  name?: string;
+  message?: string;
+}) {
+  return (
+    error.name === "AuthSessionMissingError" ||
+    error.message?.toLowerCase().includes("auth session missing") ||
+    error.message?.toLowerCase().includes("session_not_found")
+  );
+}
+
 function getToday() {
   const date = new Date();
   const year = date.getFullYear();
@@ -187,7 +198,9 @@ export default function NewInvoicePage() {
         error: authError,
       } = await supabase.auth.getUser();
 
-      if (authError) throw authError;
+      if (authError && !isMissingSession(authError)) {
+        throw authError;
+      }
 
       if (!user) {
         await loadGuestFormData();
@@ -429,7 +442,9 @@ export default function NewInvoicePage() {
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError) throw authError;
+        if (authError && !isMissingSession(authError)) {
+          throw authError;
+        }
 
         if (user) {
           const { data: invoice, error: invoiceError } = await supabase
@@ -469,7 +484,12 @@ export default function NewInvoicePage() {
             );
           }
 
-          void recordWorkspaceActivity({ entity_type: "invoice", entity_id: invoice.id, action: "created", description: `Created invoice ${invoiceValues.invoice_number}` });
+          void recordWorkspaceActivity({
+            entity_type: "invoice",
+            entity_id: invoice.id,
+            action: "created",
+            description: `Created invoice ${invoiceValues.invoice_number}`,
+          });
 
           router.push(`/invoices/${invoice.id}`);
           router.refresh();
@@ -509,7 +529,12 @@ export default function NewInvoicePage() {
         throw itemsError;
       }
 
-      void recordWorkspaceActivity({ entity_type: "invoice", entity_id: invoiceId, action: "created", description: `Created invoice ${invoiceValues.invoice_number}` });
+      void recordWorkspaceActivity({
+        entity_type: "invoice",
+        entity_id: invoiceId,
+        action: "created",
+        description: `Created invoice ${invoiceValues.invoice_number}`,
+      });
 
       router.push(`/invoices/${invoiceId}`);
       router.refresh();
@@ -523,7 +548,7 @@ export default function NewInvoicePage() {
 
   if (loading) {
     return (
-      <p className="p-10 text-center text-sm text-text-secondary">
+      <p className="py-10 text-center text-sm text-text-secondary">
         Loading invoice form...
       </p>
     );
@@ -710,7 +735,7 @@ export default function NewInvoicePage() {
             </div>
           </section>
 
-          <section className="rounded-xl bg-[#FAF9FD] p-5">
+          <section className="rounded-xl bg-[#FAF8FF] p-5">
             <h2 className="mb-4 font-semibold text-text-main">
               Invoice summary
             </h2>
@@ -779,7 +804,7 @@ export default function NewInvoicePage() {
           <div className="flex justify-end gap-3 border-t border-border pt-5">
             <Link
               href="/invoices"
-              className="inline-flex items-center rounded-lg border border-border px-4 py-2 text-sm font-medium text-text-secondary hover:bg-[#FAF9FD]"
+              className="inline-flex items-center rounded-lg border border-border px-4 py-2 text-sm font-medium text-text-secondary hover:bg-[#FAF8FF]"
             >
               Cancel
             </Link>

@@ -2,13 +2,13 @@
 @import "tailwindcss";
 
 :root {
-  --background: #FAF9FD;
+  --background: #FAF8FF;
   --surface: #FFFFFF;
-  --surface-subtle: #F6F5FA;
+  --surface-subtle: #F7F5FC;
 
-  --primary: #8B7CF6;
-  --primary-hover: #7767E8;
-  --primary-soft: #F0EDFF;
+  --primary: #9B8AFB;
+  --primary-hover: #8875ED;
+  --primary-soft: #F0ECFF;
   --primary-tint: #F8F6FF;
 
   --text: #242235;
@@ -81,6 +81,17 @@ button {
   cursor: pointer;
 }
 
+button.primary-action,
+a.primary-action,
+button.bg-primary,
+a.bg-primary,
+button[class~="bg-[var(--color-primary)]"],
+a[class~="bg-[var(--color-primary)]"],
+button[class~="bg-[#9B8AFB]"],
+a[class~="bg-[#9B8AFB]"] {
+  color: #FFFFFF !important;
+}
+
 a {
   color: inherit;
   text-decoration: none;
@@ -103,6 +114,13 @@ h4 {
 }
 
 .page-container {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  padding: 28px;
+}
+
+.workspace-content {
   width: 100%;
   max-width: 1440px;
   margin-inline: auto;
@@ -136,6 +154,10 @@ h4 {
 
 @media (max-width: 640px) {
   .page-container {
+    padding: 20px 16px;
+  }
+
+  .workspace-content {
     padding: 20px 16px;
   }
 }

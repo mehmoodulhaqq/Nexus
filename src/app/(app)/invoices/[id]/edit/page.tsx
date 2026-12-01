@@ -265,11 +265,11 @@ export default function EditInvoicePage() {
     }
   }
 
-  if (loading) return <p className="p-10 text-center text-sm text-text-secondary">Loading invoice...</p>;
-  if (!invoice) return <div className="p-8"><p role="alert" className="text-danger">{error || "Invoice not found."}</p></div>;
+  if (loading) return <p className="py-10 text-center text-sm text-text-secondary">Loading invoice...</p>;
+  if (!invoice) return <div><p role="alert" className="text-danger">{error || "Invoice not found."}</p></div>;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-6">
+    <div className="mx-auto max-w-4xl space-y-6">
       <Link href={`/invoices/${id}`} className="inline-flex items-center gap-2 text-sm text-text-secondary hover:text-primary"><ArrowLeft size={16} /> Back to invoice</Link>
       <div>
         <h1 className="font-heading text-2xl font-bold text-text-main">Edit {invoice.invoice_number}</h1>

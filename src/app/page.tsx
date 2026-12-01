@@ -26,7 +26,7 @@ const features = [
     title: "Projects, without the guesswork",
     description:
       "Keep deliverables, deadlines, and progress together. Always know what is moving and what needs your attention.",
-    color: "bg-[#F0EDFF] text-[#7767E8]",
+    color: "bg-primary-soft text-primary-hover",
   },
   {
     icon: Users,
@@ -93,12 +93,12 @@ function Logo() {
       className="inline-flex items-center gap-2.5"
       aria-label="Nexus home"
     >
-      <span className="flex size-9 items-center justify-center rounded-xl bg-[#8B7CF6] text-white shadow-[0_5px_14px_rgba(139,124,246,0.25)]">
+      <span className="flex size-9 items-center justify-center rounded-xl bg-primary text-white shadow-[0_5px_14px_rgba(155,138,251,0.25)]">
         <Layers3 size={19} strokeWidth={2.2} />
       </span>
 
-      <span className="font-heading text-[21px] font-extrabold tracking-[-0.8px] text-[#242235]">
-        nexus<span className="text-[#8B7CF6]">.</span>
+      <span className="font-heading text-[21px] font-extrabold tracking-[-0.8px] text-text-main">
+        nexus<span className="text-primary">.</span>
       </span>
     </Link>
   );
@@ -106,8 +106,8 @@ function Logo() {
 
 function Eyebrow({ children }: { children: ReactNode }) {
   return (
-    <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#E9E5FF] bg-white px-3.5 py-2 text-[10px] font-bold uppercase tracking-[1.5px] text-[#7767E8] shadow-sm">
-      <span className="size-1.5 rounded-full bg-[#8B7CF6]" />
+    <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#E9E5FF] bg-white px-3.5 py-2 text-[10px] font-bold uppercase tracking-[1.5px] text-primary-hover shadow-sm">
+      <span className="size-1.5 rounded-full bg-primary" />
       {children}
     </div>
   );
@@ -129,7 +129,7 @@ function ProductPreview() {
       value: "08",
       note: "2 due soon",
       icon: FolderKanban,
-      tone: "text-[#7767E8] bg-[#F0EDFF]",
+      tone: "text-primary-hover bg-primary-soft",
     },
     {
       label: "Outstanding",
@@ -169,7 +169,7 @@ function ProductPreview() {
           <span className="block text-[10px] text-[#89869A]">
             Your workflow
           </span>
-          <span className="block text-[12px] font-bold text-[#242235]">
+          <span className="block text-[12px] font-bold text-text-main">
             All in one place
           </span>
         </span>
@@ -178,7 +178,7 @@ function ProductPreview() {
       <div className="relative rounded-[22px] border border-[#E8E5F2] bg-white p-3 shadow-[0_28px_80px_rgba(53,43,100,0.15)] sm:rounded-[26px] sm:p-4">
         <div className="flex items-center justify-between border-b border-[#F0EEF5] px-2 pb-3">
           <div className="flex items-center gap-2">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-[#8B7CF6] text-white">
+            <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-white">
               <Layers3 size={14} />
             </span>
 
@@ -189,7 +189,7 @@ function ProductPreview() {
 
           <div className="flex gap-1.5">
             <span className="size-2 rounded-full bg-[#F2B66D]" />
-            <span className="size-2 rounded-full bg-[#8B7CF6]" />
+            <span className="size-2 rounded-full bg-primary" />
             <span className="size-2 rounded-full bg-[#9BD5B8]" />
           </div>
         </div>
@@ -201,7 +201,7 @@ function ProductPreview() {
                 key={label}
                 className={`mb-2 flex items-center gap-2 rounded-lg px-2 py-2 text-[9px] sm:px-2.5 sm:text-[10px] ${
                   index === 0
-                    ? "bg-[#F1EEFF] font-bold text-[#7767E8]"
+                    ? "bg-[#F1EEFF] font-bold text-primary-hover"
                     : "text-[#8B899B]"
                 }`}
               >
@@ -211,8 +211,8 @@ function ProductPreview() {
             ))}
 
             <div className="mt-7 rounded-xl bg-[#F8F6FF] p-2.5">
-              <Sparkles size={13} className="mb-2 text-[#8B7CF6]" />
-              <p className="text-[8px] font-semibold leading-relaxed text-[#777487] sm:text-[9px]">
+              <Sparkles size={13} className="mb-2 text-primary" />
+              <p className="text-[8px] font-semibold leading-relaxed text-text-secondary sm:text-[9px]">
                 Your work, all in one place.
               </p>
             </div>
@@ -256,7 +256,7 @@ function ProductPreview() {
                       {value}
                     </p>
 
-                    <p className="mt-1 text-[8px] font-semibold text-[#777487]">
+                    <p className="mt-1 text-[8px] font-semibold text-text-secondary">
                       {note}
                     </p>
                   </div>
@@ -275,7 +275,7 @@ function ProductPreview() {
                   </p>
                 </div>
 
-                <span className="rounded-md border border-[#EFEDF4] px-2 py-1 text-[8px] text-[#777487]">
+                <span className="rounded-md border border-[#EFEDF4] px-2 py-1 text-[8px] text-text-secondary">
                   This year
                 </span>
               </div>
@@ -288,7 +288,7 @@ function ProductPreview() {
                   >
                     <div
                       className={`w-full rounded-t-[3px] ${
-                        index === 11 ? "bg-[#8B7CF6]" : "bg-[#E7E2FF]"
+                        index === 11 ? "bg-primary" : "bg-[#E7E2FF]"
                       }`}
                       style={{ height: `${height}%` }}
                     />
@@ -314,7 +314,7 @@ function ProductPreview() {
 
 export default function HomePage() {
   return (
-    <main className="overflow-hidden bg-[#FAF9FD] text-[#242235]">
+    <main className="overflow-hidden bg-background text-text-main">
       {/* Navigation */}
       <header className="sticky top-0 z-30 border-b border-[#ECEAF3] bg-white/90 backdrop-blur-xl">
         <div className="mx-auto flex h-[72px] max-w-[1200px] items-center justify-between px-5 sm:px-8">
@@ -326,21 +326,21 @@ export default function HomePage() {
           >
             <Link
               href="#features"
-              className="text-[13px] font-medium text-[#777487] transition hover:text-[#7767E8]"
+              className="text-[13px] font-medium text-text-secondary transition hover:text-primary-hover"
             >
               Features
             </Link>
 
             <Link
               href="#how-it-works"
-              className="text-[13px] font-medium text-[#777487] transition hover:text-[#7767E8]"
+              className="text-[13px] font-medium text-text-secondary transition hover:text-primary-hover"
             >
               How it works
             </Link>
 
             <Link
               href="#why-nexus"
-              className="text-[13px] font-medium text-[#777487] transition hover:text-[#7767E8]"
+              className="text-[13px] font-medium text-text-secondary transition hover:text-primary-hover"
             >
               Why Nexus
             </Link>
@@ -356,7 +356,7 @@ export default function HomePage() {
 
             <Link
               href="/dashboard"
-              className="inline-flex items-center gap-2 rounded-xl bg-[#8B7CF6] px-4 py-2.5 text-[12px] font-bold text-white shadow-[0_5px_14px_rgba(139,124,246,0.22)] transition hover:-translate-y-0.5 hover:bg-[#7767E8] sm:px-5 sm:text-[13px]"
+              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[12px] font-bold text-white shadow-[0_5px_14px_rgba(155,138,251,0.22)] transition hover:-translate-y-0.5 hover:bg-primary-hover sm:px-5 sm:text-[13px]"
             >
               Open Nexus <ArrowUpRight size={15} />
             </Link>
@@ -365,26 +365,26 @@ export default function HomePage() {
       </header>
 
       {/* Hero */}
-      <section className="relative isolate px-5 pb-20 pt-16 sm:px-8 sm:pb-28 sm:pt-24 lg:pt-28">
+      <section className="relative isolate px-5 pb-16 pt-12 sm:px-8 sm:pb-20 sm:pt-16 lg:flex lg:min-h-[calc(100svh-72px)] lg:flex-col lg:justify-center lg:pb-10 lg:pt-10">
         <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_78%_28%,rgba(192,180,255,0.28),transparent_34%),radial-gradient(ellipse_at_12%_12%,rgba(226,220,255,0.42),transparent_28%)]" />
 
-        <div className="mx-auto grid max-w-[1200px] items-center gap-14 lg:grid-cols-[0.9fr_1.1fr] lg:gap-10">
+        <div className="mx-auto grid w-full max-w-[1200px] items-center gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:gap-8">
           <div className="max-w-[560px]">
             <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-[#E7E2FF] bg-white/80 px-3.5 py-2 text-[10px] font-bold tracking-[1.2px] text-[#7164C8] shadow-sm">
-              <span className="flex size-5 items-center justify-center rounded-full bg-[#F0EDFF]">
+              <span className="flex size-5 items-center justify-center rounded-full bg-primary-soft">
                 <Sparkles size={11} />
               </span>
               THE WORKSPACE FOR INDEPENDENT WORK
             </div>
 
-            <h1 className="font-heading text-[43px] font-extrabold leading-[1.08] tracking-[-2.6px] text-[#242235] sm:text-[58px] sm:tracking-[-3.5px] lg:text-[64px]">
+            <h1 className="font-heading text-[46px] font-extrabold leading-[1.04] tracking-[-2.8px] text-text-main sm:text-[62px] sm:tracking-[-3.5px] lg:text-[68px]">
               Your work deserves
-              <span className="mt-1 block text-[#8B7CF6]">
+              <span className="mt-1 block text-primary">
                 a better system.
               </span>
             </h1>
 
-            <p className="mt-7 max-w-[475px] text-[15px] leading-[1.85] text-[#777487] sm:text-[16px]">
+            <p className="mt-7 max-w-[475px] text-[15px] leading-[1.85] text-text-secondary sm:text-[16px]">
               Projects, clients, invoices, and finances — bring the moving
               parts of your freelance business into one calm, organised
               workspace.
@@ -393,7 +393,7 @@ export default function HomePage() {
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link
                 href="/dashboard"
-                className="group inline-flex min-h-[52px] items-center justify-center gap-2 rounded-xl bg-[#8B7CF6] px-6 text-[13px] font-bold text-white shadow-[0_9px_24px_rgba(139,124,246,0.27)] transition hover:-translate-y-0.5 hover:bg-[#7767E8]"
+                className="group inline-flex min-h-[52px] items-center justify-center gap-2 rounded-xl bg-primary px-6 text-[13px] font-bold text-white shadow-[0_9px_24px_rgba(155,138,251,0.27)] transition hover:-translate-y-0.5 hover:bg-primary-hover"
               >
                 Explore Nexus for free
                 <ArrowRight
@@ -428,7 +428,7 @@ export default function HomePage() {
           </div>
         </div>
 
-        <div className="mx-auto mt-20 grid max-w-[1200px] grid-cols-2 gap-5 border-t border-[#EAE7F1] pt-7 text-center sm:grid-cols-4 sm:text-left">
+        <div className="mx-auto mt-12 grid max-w-[1200px] grid-cols-2 gap-5 border-t border-[#EAE7F1] pt-7 text-center sm:grid-cols-4 sm:text-left lg:mt-10">
           {[
             "One organised workspace",
             "A clearer daily overview",
@@ -443,7 +443,7 @@ export default function HomePage() {
                 0{index + 1}
               </span>
 
-              <span className="text-[11px] font-semibold text-[#777487] sm:text-[12px]">
+              <span className="text-[11px] font-semibold text-text-secondary sm:text-[12px]">
                 {item}
               </span>
             </div>
@@ -460,12 +460,12 @@ export default function HomePage() {
           <div className="mx-auto max-w-[650px] text-center">
             <Eyebrow>Everything in sync</Eyebrow>
 
-            <h2 className="font-heading text-[34px] font-extrabold leading-[1.16] tracking-[-1.7px] text-[#242235] sm:text-[46px] sm:tracking-[-2.2px]">
+            <h2 className="font-heading text-[34px] font-extrabold leading-[1.16] tracking-[-1.7px] text-text-main sm:text-[46px] sm:tracking-[-2.2px]">
               The essentials of your business.
-              <span className="text-[#8B7CF6]"> Finally together.</span>
+              <span className="text-primary"> Finally together.</span>
             </h2>
 
-            <p className="mt-5 text-[14px] leading-[1.85] text-[#777487] sm:text-[15px]">
+            <p className="mt-5 text-[14px] leading-[1.85] text-text-secondary sm:text-[15px]">
               Stop piecing your workflow together across different tools. Give
               your day-to-day work a place of its own.
             </p>
@@ -513,11 +513,11 @@ export default function HomePage() {
           <div>
             <Eyebrow>A little less chaos</Eyebrow>
 
-            <h2 className="font-heading text-[34px] font-extrabold leading-[1.16] tracking-[-1.7px] text-[#242235] sm:text-[45px] sm:tracking-[-2.2px]">
+            <h2 className="font-heading text-[34px] font-extrabold leading-[1.16] tracking-[-1.7px] text-text-main sm:text-[45px] sm:tracking-[-2.2px]">
               Spend your energy on the work, not the admin.
             </h2>
 
-            <p className="mt-6 text-[14px] leading-[1.9] text-[#777487] sm:text-[15px]">
+            <p className="mt-6 text-[14px] leading-[1.9] text-text-secondary sm:text-[15px]">
               Running a freelance business means keeping track of much more
               than the work itself. Nexus brings those details together, so
               you can spend less time searching and more time doing.
@@ -525,7 +525,7 @@ export default function HomePage() {
 
             <Link
               href="/dashboard"
-              className="mt-8 inline-flex items-center gap-2 text-[13px] font-bold text-[#7767E8] transition hover:gap-3"
+              className="mt-8 inline-flex items-center gap-2 text-[13px] font-bold text-primary-hover transition hover:gap-3"
             >
               Take a look around <ArrowRight size={16} />
             </Link>
@@ -546,7 +546,7 @@ export default function HomePage() {
                   </h3>
                 </div>
 
-                <span className="flex size-10 items-center justify-center rounded-xl bg-[#F0EDFF] text-[#7767E8]">
+                <span className="flex size-10 items-center justify-center rounded-xl bg-primary-soft text-primary-hover">
                   <Zap size={19} />
                 </span>
               </div>
@@ -557,7 +557,7 @@ export default function HomePage() {
                     icon: BriefcaseBusiness,
                     title: "Projects",
                     detail: "Know what is moving and what is next",
-                    tone: "bg-[#F0EDFF] text-[#7767E8]",
+                    tone: "bg-primary-soft text-primary-hover",
                   },
                   {
                     icon: Users,
@@ -623,11 +623,11 @@ export default function HomePage() {
           <div className="mx-auto max-w-[620px] text-center">
             <Eyebrow>Simple by design</Eyebrow>
 
-            <h2 className="font-heading text-[34px] font-extrabold tracking-[-1.7px] text-[#242235] sm:text-[44px] sm:tracking-[-2px]">
+            <h2 className="font-heading text-[34px] font-extrabold tracking-[-1.7px] text-text-main sm:text-[44px] sm:tracking-[-2px]">
               Get going in three steps.
             </h2>
 
-            <p className="mt-4 text-[14px] leading-[1.8] text-[#777487]">
+            <p className="mt-4 text-[14px] leading-[1.8] text-text-secondary">
               No complicated setup. Just a better place to keep your work
               moving.
             </p>
@@ -639,7 +639,7 @@ export default function HomePage() {
                 key={step.number}
                 className="relative border-t border-[#EAE7F1] pt-7"
               >
-                <span className="font-mono text-[12px] font-bold tracking-wider text-[#8B7CF6]">
+                <span className="font-mono text-[12px] font-bold tracking-wider text-primary">
                   {step.number}
                 </span>
 
@@ -666,7 +666,7 @@ export default function HomePage() {
       {/* Final CTA */}
       <section className="px-5 py-20 sm:px-8 sm:py-28">
         <div className="relative mx-auto max-w-[1200px] overflow-hidden rounded-[28px] bg-[#28243F] px-7 py-14 text-center sm:rounded-[34px] sm:px-14 sm:py-20">
-          <div className="pointer-events-none absolute -left-20 -top-36 size-[360px] rounded-full bg-[#8B7CF6]/25 blur-[85px]" />
+          <div className="pointer-events-none absolute -left-20 -top-36 size-[360px] rounded-full bg-primary/25 blur-[85px]" />
 
           <div className="pointer-events-none absolute -bottom-48 -right-20 size-[400px] rounded-full bg-[#6555C8]/25 blur-[90px]" />
 
@@ -717,20 +717,20 @@ export default function HomePage() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-6 text-[11px] font-semibold text-[#777487]">
-            <Link href="#features" className="transition hover:text-[#7767E8]">
+          <div className="flex flex-wrap items-center justify-center gap-6 text-[11px] font-semibold text-text-secondary">
+            <Link href="#features" className="transition hover:text-primary-hover">
               Features
             </Link>
 
-            <Link href="/sign-in" className="transition hover:text-[#7767E8]">
+            <Link href="/sign-in" className="transition hover:text-primary-hover">
               Log in
             </Link>
 
-            <Link href="/sign-up" className="transition hover:text-[#7767E8]">
+            <Link href="/sign-up" className="transition hover:text-primary-hover">
               Create account
             </Link>
 
-            <Link href="/dashboard" className="transition hover:text-[#7767E8]">
+            <Link href="/dashboard" className="transition hover:text-primary-hover">
               Open Nexus
             </Link>
           </div>

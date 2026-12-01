@@ -267,7 +267,7 @@ export default function ClientsPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-[#FAF9FD] text-xs text-text-secondary">
+              <thead className="bg-[#FAF8FF] text-xs text-text-secondary">
                 <tr>
                   <th className="px-5 py-3 font-medium">Client</th>
                   <th className="px-5 py-3 font-medium">Email</th>
@@ -279,7 +279,7 @@ export default function ClientsPage() {
               </thead>
               <tbody className="divide-y divide-border">
                 {filteredClients.map((client) => (
-                  <tr key={client.id} className="hover:bg-[#FAF9FD]">
+                  <tr key={client.id} className="hover:bg-[#FAF8FF]">
                     <td className="px-5 py-4">
                       <Link
                         href={`/clients/${client.id}`}

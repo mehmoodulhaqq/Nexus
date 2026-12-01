@@ -552,7 +552,7 @@ export default function SettingsPage() {
 
                   <Link
                     href="/sign-in"
-                    className="inline-flex items-center gap-2 rounded-lg border border-border bg-white px-4 py-2.5 text-sm font-semibold text-text-main transition hover:bg-[#FAF9FD]"
+                    className="inline-flex items-center gap-2 rounded-lg border border-border bg-white px-4 py-2.5 text-sm font-semibold text-text-main transition hover:bg-[#FAF8FF]"
                   >
                     <LogIn size={16} />
                     Log in

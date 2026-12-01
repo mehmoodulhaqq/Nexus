@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, type FormEvent } from "react";
@@ -16,16 +17,24 @@ import {
   saveGuestRecord,
   type GuestRecord,
 } from "@/lib/guest/database";
-import {
-  createGuestId,
-} from "@/lib/guest/storage";
+import { createGuestId } from "@/lib/guest/storage";
 import { recordWorkspaceActivity } from "@/lib/activity";
-
 
 function hasSupabaseConfig() {
   return Boolean(
     process.env.NEXT_PUBLIC_SUPABASE_URL &&
       process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
+
+function isMissingSession(error: {
+  name?: string;
+  message?: string;
+}) {
+  return (
+    error.name === "AuthSessionMissingError" ||
+    error.message?.toLowerCase().includes("auth session missing") ||
+    error.message?.toLowerCase().includes("session_not_found")
   );
 }
 
@@ -65,44 +74,53 @@ export default function NewClientPage() {
 
       if (hasSupabaseConfig()) {
         const supabase = createClient();
+
         const {
           data: { user },
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError) throw authError;
+        if (authError && !isMissingSession(authError)) {
+          throw authError;
+        }
 
         userId = user?.id ?? null;
+
+        if (userId) {
+          const now = new Date().toISOString();
+
+          const { data, error: insertError } = await supabase
+            .from("clients")
+            .insert({
+              user_id: userId,
+              name: form.name.trim(),
+              company: form.company.trim() || null,
+              email: form.email.trim() || null,
+              phone: form.phone.trim() || null,
+              website: form.website.trim() || null,
+              address: form.address.trim() || null,
+              notes: form.notes.trim() || null,
+            })
+            .select("id")
+            .single();
+
+          if (insertError) throw insertError;
+
+          void recordWorkspaceActivity({
+            entity_type: "client",
+            entity_id: data.id,
+            action: "created",
+            description: `Created client ${form.name.trim()}`,
+          });
+
+          router.push(`/clients/${data.id}`);
+          router.refresh();
+          return;
+        }
       }
 
+      // Guest mode: save the client in browser storage.
       const now = new Date().toISOString();
-
-      if (userId) {
-        const supabase = createClient();
-
-        const { data, error: insertError } = await supabase
-          .from("clients")
-          .insert({
-            user_id: userId,
-            name: form.name.trim(),
-            company: form.company.trim() || null,
-            email: form.email.trim() || null,
-            phone: form.phone.trim() || null,
-            website: form.website.trim() || null,
-            address: form.address.trim() || null,
-            notes: form.notes.trim() || null,
-          })
-          .select("id")
-          .single();
-
-        if (insertError) throw insertError;
-
-        void recordWorkspaceActivity({ entity_type: "client", entity_id: data.id, action: "created", description: `Created client ${form.name.trim()}` });
-
-        router.push(`/clients/${data.id}`);
-        router.refresh();
-        return;
-      }
 
       const guestClient = {
         id: createGuestId(),
@@ -118,7 +136,13 @@ export default function NewClientPage() {
       } as GuestRecord<"clients">;
 
       saveGuestRecord("clients", guestClient);
-      void recordWorkspaceActivity({ entity_type: "client", entity_id: guestClient.id, action: "created", description: `Created client ${form.name.trim()}` });
+
+      void recordWorkspaceActivity({
+        entity_type: "client",
+        entity_id: guestClient.id,
+        action: "created",
+        description: `Created client ${form.name.trim()}`,
+      });
 
       router.push(`/clients/${guestClient.id}`);
       router.refresh();
@@ -258,7 +282,7 @@ export default function NewClientPage() {
         <div className="flex justify-end gap-3 border-t border-border pt-5">
           <Link
             href="/clients"
-            className="inline-flex items-center rounded-lg border border-border px-4 py-2 text-sm font-medium text-text-secondary hover:bg-[#FAF9FD]"
+            className="inline-flex items-center rounded-lg border border-border px-4 py-2 text-sm font-medium text-text-secondary hover:bg-[#FAF8FF]"
           >
             Cancel
           </Link>

@@ -90,9 +90,9 @@ export default function EditProposalPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save proposal."); setSaving(false); }
   }
 
-  if (loading) return <div className="mx-auto max-w-3xl p-8 text-sm text-text-secondary">Loading proposal…</div>;
-  if (!proposal) return <div className="mx-auto max-w-3xl p-8"><p className="text-sm text-red-600">{error || "Proposal not found."}</p><Link className="mt-4 inline-block text-primary" href="/proposals">Back to proposals</Link></div>;
-  return <div className="mx-auto max-w-3xl space-y-6 p-6 md:p-8">
+  if (loading) return <div className="mx-auto max-w-3xl py-10 text-sm text-text-secondary">Loading proposal…</div>;
+  if (!proposal) return <div className="mx-auto max-w-3xl"><p className="text-sm text-red-600">{error || "Proposal not found."}</p><Link className="mt-4 inline-block text-primary" href="/proposals">Back to proposals</Link></div>;
+  return <div className="mx-auto max-w-3xl space-y-6">
     <Link href={`/proposals/${id}`} className="inline-flex items-center gap-2 text-sm text-text-secondary hover:text-text-main"><ArrowLeft size={16}/>Back to proposal</Link>
     <div><h1 className="text-2xl font-bold text-text-main">Edit proposal</h1><p className="mt-1 text-sm text-text-secondary">Update proposal {proposal.proposal_number}.</p></div>
     <form onSubmit={save} className="space-y-5 rounded-xl border border-border bg-white p-6">

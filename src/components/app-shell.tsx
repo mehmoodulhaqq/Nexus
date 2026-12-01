@@ -72,6 +72,12 @@ export function AppShell({ children }: AppShellProps) {
       icon: Settings,
     };
 
+  const pageUsesOwnContainer = [
+    "/dashboard",
+    "/ai",
+    "/settings",
+  ].includes(pathname);
+
   function closeMobileMenu() {
     setMobileMenuOpen(false);
   }
@@ -224,7 +230,9 @@ export function AppShell({ children }: AppShellProps) {
         </header>
 
         <main className="min-h-[calc(100vh-76px)]">
-          {children}
+          <div className={pageUsesOwnContainer ? undefined : "workspace-content"}>
+            {children}
+          </div>
         </main>
       </div>
     </div>

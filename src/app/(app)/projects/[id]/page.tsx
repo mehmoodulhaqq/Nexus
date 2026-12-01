@@ -783,7 +783,7 @@ export default function ProjectDetailsPage() {
 
   if (loading) {
     return (
-      <p className="p-10 text-center text-sm text-text-secondary">
+      <p className="py-10 text-center text-sm text-text-secondary">
         Loading project...
       </p>
     );
@@ -1012,7 +1012,7 @@ export default function ProjectDetailsPage() {
           </form>
 
           {tasks.length === 0 ? (
-            <p className="rounded-lg bg-[#FAF9FD] p-5 text-center text-sm text-text-secondary">
+            <p className="rounded-lg bg-[#FAF8FF] p-5 text-center text-sm text-text-secondary">
               No tasks yet. Add your first task above.
             </p>
           ) : (
@@ -1090,7 +1090,7 @@ export default function ProjectDetailsPage() {
             </p>
           </div>
 
-          <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-[#FAF9FD]">
+          <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-[#FAF8FF]">
             <Upload size={16} />
             {uploading ? "Uploading..." : "Upload file"}
             <input
@@ -1111,7 +1111,7 @@ export default function ProjectDetailsPage() {
         </p>
 
         {attachments.length === 0 ? (
-          <div className="rounded-lg bg-[#FAF9FD] p-8 text-center">
+          <div className="rounded-lg bg-[#FAF8FF] p-8 text-center">
             <Paperclip size={24} className="mx-auto text-text-secondary" />
             <p className="mt-2 text-sm text-text-secondary">
               No attachments uploaded yet.
@@ -1124,7 +1124,7 @@ export default function ProjectDetailsPage() {
                 key={file.id}
                 className="flex items-center gap-3 rounded-lg border border-border p-3"
               >
-                <div className="rounded-lg bg-[#F0EDFF] p-2 text-primary">
+                <div className="rounded-lg bg-[#F0ECFF] p-2 text-primary">
                   <FileText size={18} />
                 </div>
 

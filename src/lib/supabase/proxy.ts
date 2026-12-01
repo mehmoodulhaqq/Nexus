@@ -2,6 +2,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "@/types/database";
+import { isMissingAuthSession } from "@/lib/supabase/auth-errors";
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
@@ -47,7 +48,7 @@ export async function updateSession(request: NextRequest) {
   // Never create an anonymous Supabase account for guests.
   const { error } = await supabase.auth.getClaims();
 
-  if (error) {
+  if (error && !isMissingAuthSession(error)) {
     console.error(
       "Supabase session validation failed:",
       error.message,

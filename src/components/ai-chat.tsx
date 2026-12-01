@@ -595,7 +595,7 @@ export default function AIChat() {
             <button
               type="button"
               onClick={startNewConversation}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-border text-text-secondary hover:bg-[#FAF9FD] md:hidden"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-border text-text-secondary hover:bg-[#FAF8FF] md:hidden"
               aria-label="New conversation"
             >
               <Plus size={17} />

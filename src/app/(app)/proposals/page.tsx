@@ -309,7 +309,7 @@ export default function ProposalsPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-[#FAF9FD] text-xs text-text-secondary">
+              <thead className="bg-[#FAF8FF] text-xs text-text-secondary">
                 <tr>
                   <th className="px-5 py-3 font-medium">Proposal</th>
                   <th className="px-5 py-3 font-medium">Client</th>
@@ -329,7 +329,7 @@ export default function ProposalsPage() {
                   return (
                     <tr
                       key={proposal.id}
-                      className="hover:bg-[#FAF9FD]"
+                      className="hover:bg-[#FAF8FF]"
                     >
                       <td className="px-5 py-4">
                         <Link

@@ -76,7 +76,7 @@ export default function CompleteMigrationPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#FAF9FD] px-5 py-12">
+    <main className="flex min-h-screen items-center justify-center bg-[#FAF8FF] px-5 py-12">
       <section className="w-full max-w-md rounded-2xl border border-border bg-white p-8 text-center shadow-sm">
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-soft text-primary">
           {checking || running ? (

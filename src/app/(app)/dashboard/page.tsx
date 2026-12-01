@@ -21,9 +21,7 @@ import {
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/browser";
-import {
-  getGuestRecords,
-} from "@/lib/guest/database";
+import { getGuestRecords } from "@/lib/guest/database";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { StatusBadge } from "@/components/shared-ui";
 import type { Json, Tables } from "@/types/database";
@@ -57,6 +55,7 @@ type Proposal = Pick<
 >;
 
 type Client = Pick<Tables<"clients">, "id" | "name" | "company">;
+
 type Activity = Pick<
   Tables<"activity_logs">,
   "id" | "entity_type" | "entity_id" | "action" | "description" | "created_at"
@@ -66,6 +65,14 @@ function hasSupabaseConfig() {
   return Boolean(
     process.env.NEXT_PUBLIC_SUPABASE_URL &&
       process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
+
+function isMissingSession(error: { name?: string; message?: string; status?: number }) {
+  return (
+    error.name === "AuthSessionMissingError" ||
+    error.message?.toLowerCase().includes("auth session missing") ||
+    error.message?.toLowerCase().includes("session_not_found")
   );
 }
 
@@ -80,9 +87,7 @@ function getSnapshotText(snapshot: Json, key: string): string | null {
 
   const value = snapshot[key];
 
-  return typeof value === "string" && value.trim()
-    ? value
-    : null;
+  return typeof value === "string" && value.trim() ? value : null;
 }
 
 function getClientName(invoice: Invoice) {
@@ -107,15 +112,18 @@ function getGuestDashboardData() {
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
     .slice(0, 6);
 
-  const invoices = getGuestRecords("invoices")
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const invoices = getGuestRecords("invoices").sort((a, b) =>
+    b.created_at.localeCompare(a.created_at),
+  );
 
   const proposals = getGuestRecords("proposals")
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .slice(0, 5);
 
-  const clients = getGuestRecords("clients")
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const clients = getGuestRecords("clients").sort((a, b) =>
+    b.created_at.localeCompare(a.created_at),
+  );
+
   const activities = getGuestRecords("activity_logs")
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .slice(0, 8);
@@ -145,8 +153,7 @@ export default function DashboardPage() {
   const loadDashboard = useCallback(
     async (isActive: () => boolean) => {
       try {
-        // Guests use browser storage and do not need a Supabase account.
-        if (!hasSupabaseConfig()) {
+        const loadGuestDashboard = () => {
           const data = getGuestDashboardData();
 
           if (!isActive()) return;
@@ -157,6 +164,10 @@ export default function DashboardPage() {
           setClients(data.clients);
           setActivities(data.activities);
           setBusinessName(data.businessName);
+        };
+
+        if (!hasSupabaseConfig()) {
+          loadGuestDashboard();
           return;
         }
 
@@ -170,23 +181,18 @@ export default function DashboardPage() {
         if (!isActive()) return;
 
         if (authError) {
+          if (isMissingSession(authError)) {
+            loadGuestDashboard();
+            return;
+          }
+
           throw new Error(
             "Your session could not be verified. Please try again.",
           );
         }
 
-        // No authenticated user means this browser is using guest mode.
         if (!user) {
-          const data = getGuestDashboardData();
-
-          if (!isActive()) return;
-
-          setProjects(data.projects);
-          setInvoices(data.invoices);
-          setProposals(data.proposals);
-          setClients(data.clients);
-          setActivities(data.activities);
-          setBusinessName(data.businessName);
+          loadGuestDashboard();
           return;
         }
 
@@ -200,9 +206,7 @@ export default function DashboardPage() {
         ] = await Promise.all([
           supabase
             .from("projects")
-            .select(
-              "id, title, status, progress, deadline, currency, budget",
-            )
+            .select("id, title, status, progress, deadline, currency, budget")
             .order("updated_at", { ascending: false })
             .limit(6),
 
@@ -234,7 +238,9 @@ export default function DashboardPage() {
 
           supabase
             .from("activity_logs")
-            .select("id, entity_type, entity_id, action, description, created_at")
+            .select(
+              "id, entity_type, entity_id, action, description, created_at",
+            )
             .order("created_at", { ascending: false })
             .limit(8),
         ]);
@@ -293,10 +299,7 @@ export default function DashboardPage() {
     const outstanding = invoices.reduce(
       (sum, invoice) =>
         sum +
-        Math.max(
-          0,
-          Number(invoice.total) - Number(invoice.amount_paid),
-        ),
+        Math.max(0, Number(invoice.total) - Number(invoice.amount_paid)),
       0,
     );
 
@@ -409,10 +412,7 @@ export default function DashboardPage() {
 
       {summary.overdueInvoices.length > 0 && (
         <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
-          <CircleAlert
-            className="mt-0.5 shrink-0 text-danger"
-            size={19}
-          />
+          <CircleAlert className="mt-0.5 shrink-0 text-danger" size={19} />
           <div>
             <p className="font-semibold text-danger">
               {summary.overdueInvoices.length} overdue invoice
@@ -435,9 +435,7 @@ export default function DashboardPage() {
         <section className="rounded-xl border border-border bg-white">
           <div className="flex items-center justify-between border-b border-border p-5">
             <div>
-              <h2 className="font-semibold text-text-main">
-                Recent projects
-              </h2>
+              <h2 className="font-semibold text-text-main">Recent projects</h2>
               <p className="mt-1 text-xs text-text-secondary">
                 Your latest project activity
               </p>
@@ -504,9 +502,7 @@ export default function DashboardPage() {
         <section className="rounded-xl border border-border bg-white">
           <div className="flex items-center justify-between border-b border-border p-5">
             <div>
-              <h2 className="font-semibold text-text-main">
-                Recent invoices
-              </h2>
+              <h2 className="font-semibold text-text-main">Recent invoices</h2>
               <p className="mt-1 text-xs text-text-secondary">
                 Latest billing activity
               </p>
@@ -544,10 +540,7 @@ export default function DashboardPage() {
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="text-sm font-semibold text-text-main">
-                      {formatCurrency(
-                        Number(invoice.total),
-                        invoice.currency,
-                      )}
+                      {formatCurrency(Number(invoice.total), invoice.currency)}
                     </p>
                     <div className="mt-1">
                       <StatusBadge status={invoice.status} />
@@ -563,9 +556,7 @@ export default function DashboardPage() {
       <section className="rounded-xl border border-border bg-white">
         <div className="flex items-center justify-between border-b border-border p-5">
           <div>
-            <h2 className="font-semibold text-text-main">
-              Recent proposals
-            </h2>
+            <h2 className="font-semibold text-text-main">Recent proposals</h2>
             <p className="mt-1 text-xs text-text-secondary">
               Keep track of potential work
             </p>
@@ -594,10 +585,7 @@ export default function DashboardPage() {
                 className="rounded-lg border border-border p-4 hover:border-primary"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <FileText
-                    size={17}
-                    className="shrink-0 text-primary"
-                  />
+                  <FileText size={17} className="shrink-0 text-primary" />
                   <StatusBadge status={proposal.status} />
                 </div>
                 <p className="mt-3 truncate text-sm font-semibold text-text-main">
@@ -623,7 +611,9 @@ export default function DashboardPage() {
       <section className="rounded-xl border border-border bg-white">
         <div className="border-b border-border p-5">
           <h2 className="font-semibold text-text-main">Recent activity</h2>
-          <p className="mt-1 text-xs text-text-secondary">Changes across your workspace</p>
+          <p className="mt-1 text-xs text-text-secondary">
+            Changes across your workspace
+          </p>
         </div>
         {activities.length === 0 ? (
           <p className="p-5 text-sm text-text-secondary">
@@ -636,19 +626,29 @@ export default function DashboardPage() {
               const content = (
                 <div className="flex items-start justify-between gap-4 p-4">
                   <div>
-                    <p className="text-sm font-medium text-text-main">{activity.description}</p>
+                    <p className="text-sm font-medium text-text-main">
+                      {activity.description}
+                    </p>
                     <p className="mt-1 text-xs capitalize text-text-secondary">
-                      {activity.entity_type.replaceAll("_", " ")} · {activity.action.replaceAll("_", " ")}
+                      {activity.entity_type.replaceAll("_", " ")} ·{" "}
+                      {activity.action.replaceAll("_", " ")}
                     </p>
                   </div>
-                  <time className="shrink-0 text-xs text-text-secondary" dateTime={activity.created_at}>
+                  <time
+                    className="shrink-0 text-xs text-text-secondary"
+                    dateTime={activity.created_at}
+                  >
                     {formatDate(activity.created_at)}
                   </time>
                 </div>
               );
 
               return href ? (
-                <Link key={activity.id} href={href} className="block hover:bg-surface-subtle">
+                <Link
+                  key={activity.id}
+                  href={href}
+                  className="block hover:bg-surface-subtle"
+                >
                   {content}
                 </Link>
               ) : (
@@ -679,13 +679,19 @@ export default function DashboardPage() {
 
 function getActivityHref(activity: Activity): string | null {
   if (!activity.entity_id) return null;
+
   switch (activity.entity_type) {
-    case "client": return `/clients/${activity.entity_id}`;
-    case "project": return `/projects/${activity.entity_id}`;
+    case "client":
+      return `/clients/${activity.entity_id}`;
+    case "project":
+      return `/projects/${activity.entity_id}`;
     case "invoice":
-    case "payment": return `/invoices/${activity.entity_id}`;
-    case "proposal": return `/proposals/${activity.entity_id}`;
-    default: return null;
+    case "payment":
+      return `/invoices/${activity.entity_id}`;
+    case "proposal":
+      return `/proposals/${activity.entity_id}`;
+    default:
+      return null;
   }
 }
 
@@ -759,17 +765,10 @@ function QuickLink({
         {icon}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block font-semibold text-text-main">
-          {title}
-        </span>
-        <span className="mt-1 block text-xs text-text-secondary">
-          {text}
-        </span>
+        <span className="block font-semibold text-text-main">{title}</span>
+        <span className="mt-1 block text-xs text-text-secondary">{text}</span>
       </span>
-      <ArrowRight
-        size={17}
-        className="shrink-0 text-text-secondary"
-      />
+      <ArrowRight size={17} className="shrink-0 text-text-secondary" />
     </Link>
   );
 }

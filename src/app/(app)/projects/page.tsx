@@ -237,7 +237,7 @@ export default function ProjectsPage() {
               <Link
                 key={project.id}
                 href={`/projects/${project.id}`}
-                className="block p-5 transition hover:bg-[#FAF9FD]"
+                className="block p-5 transition hover:bg-[#FAF8FF]"
               >
                 <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                   <div className="min-w-0">
@@ -273,7 +273,7 @@ export default function ProjectsPage() {
                       </div>
                     </div>
 
-                    <span className="whitespace-nowrap rounded-full bg-[#F0EDFF] px-3 py-1 text-xs font-medium capitalize text-primary">
+                    <span className="whitespace-nowrap rounded-full bg-[#F0ECFF] px-3 py-1 text-xs font-medium capitalize text-primary">
                       {statusLabel(project.status)}
                     </span>
                   </div>

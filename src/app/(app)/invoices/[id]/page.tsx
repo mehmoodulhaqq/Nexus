@@ -638,7 +638,7 @@ export default function InvoiceDetailsPage() {
 
   if (loading) {
     return (
-      <p className="p-10 text-center text-sm text-text-secondary">
+      <p className="py-10 text-center text-sm text-text-secondary">
         Loading invoice...
       </p>
     );
@@ -904,7 +904,7 @@ export default function InvoiceDetailsPage() {
           <h2 className="font-semibold text-text-main">Payment history</h2>
 
           {payments.length === 0 ? (
-            <p className="mt-4 rounded-lg bg-[#FAF9FD] p-5 text-sm text-text-secondary">
+            <p className="mt-4 rounded-lg bg-[#FAF8FF] p-5 text-sm text-text-secondary">
               No payments have been recorded for this invoice.
             </p>
           ) : (
@@ -955,7 +955,7 @@ export default function InvoiceDetailsPage() {
                   </div>
 
                   {editingPaymentId === payment.id && (
-                    <form onSubmit={updatePayment} className="mt-4 grid gap-3 rounded-lg bg-[#FAF9FD] p-4 sm:grid-cols-2">
+                    <form onSubmit={updatePayment} className="mt-4 grid gap-3 rounded-lg bg-[#FAF8FF] p-4 sm:grid-cols-2">
                       <FormField label="Amount" htmlFor={`edit-payment-amount-${payment.id}`} required>
                         <Input
                           id={`edit-payment-amount-${payment.id}`}

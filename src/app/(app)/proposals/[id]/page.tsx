@@ -399,7 +399,7 @@ export default function ProposalDetailsPage() {
 
   if (loading) {
     return (
-      <p className="p-10 text-center text-sm text-text-secondary">
+      <p className="py-10 text-center text-sm text-text-secondary">
         Loading proposal...
       </p>
     );

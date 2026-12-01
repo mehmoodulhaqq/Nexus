@@ -91,7 +91,7 @@ const styles = StyleSheet.create({
   documentLabel: {
     fontSize: 23,
     fontFamily: "Helvetica-Bold",
-    color: "#8B7CF6",
+    color: "#9B8AFB",
     textAlign: "right",
   },
 
@@ -135,7 +135,7 @@ const styles = StyleSheet.create({
 
   tableHeader: {
     flexDirection: "row",
-    backgroundColor: "#F0EDFF",
+    backgroundColor: "#F0ECFF",
     paddingVertical: 10,
     paddingHorizontal: 9,
     color: "#4F46A5",
@@ -192,7 +192,7 @@ const styles = StyleSheet.create({
   },
 
   balance: {
-    color: "#8B7CF6",
+    color: "#9B8AFB",
     fontFamily: "Helvetica-Bold",
   },
 

@@ -302,7 +302,7 @@ export default function ClientDetailsPage() {
 
   if (loading) {
     return (
-      <p className="p-10 text-center text-sm text-text-secondary">
+      <p className="py-10 text-center text-sm text-text-secondary">
         Loading client...
       </p>
     );
@@ -503,7 +503,7 @@ export default function ClientDetailsPage() {
           </div>
 
           {projects.length === 0 ? (
-            <div className="rounded-lg bg-[#FAF9FD] p-6 text-center">
+            <div className="rounded-lg bg-[#FAF8FF] p-6 text-center">
               <p className="text-sm text-text-secondary">
                 No projects linked to this client yet.
               </p>
@@ -514,7 +514,7 @@ export default function ClientDetailsPage() {
                 <Link
                   key={project.id}
                   href={`/projects/${project.id}`}
-                  className="block rounded-lg border border-border p-4 transition hover:border-primary/50 hover:bg-[#FAF9FD]"
+                  className="block rounded-lg border border-border p-4 transition hover:border-primary/50 hover:bg-[#FAF8FF]"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>

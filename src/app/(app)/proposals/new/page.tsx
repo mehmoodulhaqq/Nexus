@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
@@ -12,9 +13,7 @@ import {
   saveGuestRecord,
 } from "@/lib/guest/database";
 
-import {
-  createGuestId,
-} from "@/lib/guest/storage";
+import { createGuestId } from "@/lib/guest/storage";
 import {
   Button,
   FormField,
@@ -63,6 +62,17 @@ function hasSupabaseConfig() {
   return Boolean(
     process.env.NEXT_PUBLIC_SUPABASE_URL &&
       process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  );
+}
+
+function isMissingSession(error: {
+  name?: string;
+  message?: string;
+}) {
+  return (
+    error.name === "AuthSessionMissingError" ||
+    error.message?.toLowerCase().includes("auth session missing") ||
+    error.message?.toLowerCase().includes("session_not_found")
   );
 }
 
@@ -124,173 +134,181 @@ export default function NewProposalPage() {
   useEffect(() => {
     let active = true;
 
+    async function loadGuestFormData() {
+      const [
+        guestClients,
+        guestProjects,
+        guestSettingsData,
+        guestProposals,
+      ] = await Promise.all([
+        getGuestRecords("clients"),
+        getGuestRecords("projects"),
+        getGuestRecords("business_settings"),
+        getGuestRecords("proposals"),
+      ]);
+
+      if (!active) return;
+
+      const guestSettings = guestSettingsData[0] ?? null;
+
+      setClients(
+        guestClients.map((client) => ({
+          id: client.id,
+          name: client.name,
+          company: client.company,
+          email: client.email,
+          phone: client.phone,
+          address: client.address,
+          website: client.website,
+        })),
+      );
+
+      setProjects(
+        guestProjects.map((project) => ({
+          id: project.id,
+          title: project.title,
+          client_id: project.client_id,
+        })),
+      );
+
+      if (guestSettings) {
+        const settings: BusinessSettings = {
+          business_name: guestSettings.business_name,
+          email: guestSettings.email,
+          phone: guestSettings.phone,
+          website: guestSettings.website,
+          address: guestSettings.address,
+          city: guestSettings.city,
+          country: guestSettings.country,
+          tax_number: guestSettings.tax_number,
+          default_currency: guestSettings.default_currency,
+          proposal_prefix: guestSettings.proposal_prefix,
+        };
+
+        setBusiness(settings);
+
+        if (settings.default_currency) {
+          setCurrency(settings.default_currency);
+        }
+      }
+
+      const prefix = guestSettings?.proposal_prefix || "PROP";
+      const year = new Date().getFullYear();
+
+      const lastProposal = guestProposals
+        .filter((proposal) =>
+          proposal.proposal_number.startsWith(`${prefix}-${year}-`),
+        )
+        .sort(
+          (a, b) =>
+            new Date(b.created_at).getTime() -
+            new Date(a.created_at).getTime(),
+        )[0];
+
+      setProposalNumber(
+        createProposalNumber(
+          prefix,
+          lastProposal?.proposal_number ?? null,
+        ),
+      );
+    }
+
     async function loadFormData() {
       setLoading(true);
       setError("");
 
       try {
-        let useGuestStorage = !hasSupabaseConfig();
-
-        if (!useGuestStorage) {
-          const supabase = createClient();
-          const {
-            data: { user },
-            error: authError,
-          } = await supabase.auth.getUser();
-
-          if (authError || !user) {
-            useGuestStorage = true;
-          } else {
-            const [
-              { data: clientData, error: clientError },
-              { data: projectData, error: projectError },
-              { data: settingsData, error: settingsError },
-            ] = await Promise.all([
-              supabase
-                .from("clients")
-                .select(
-                  "id, name, company, email, phone, address, website",
-                )
-                .order("name"),
-
-              supabase
-                .from("projects")
-                .select("id, title, client_id")
-                .order("created_at", { ascending: false }),
-
-              supabase
-                .from("business_settings")
-                .select(
-                  "business_name, email, phone, website, address, city, country, tax_number, default_currency, proposal_prefix",
-                )
-                .maybeSingle(),
-            ]);
-
-            if (!active) return;
-
-            if (clientError || projectError || settingsError) {
-              setError(
-                clientError?.message ||
-                  projectError?.message ||
-                  settingsError?.message ||
-                  "Could not load proposal information.",
-              );
-              setLoading(false);
-              return;
-            }
-
-            const loadedClients = clientData ?? [];
-            const loadedProjects = projectData ?? [];
-            const settings = settingsData;
-
-            setClients(loadedClients);
-            setProjects(loadedProjects);
-            setBusiness(settings);
-
-            if (settings?.default_currency) {
-              setCurrency(settings.default_currency);
-            }
-
-            const prefix = settings?.proposal_prefix || "PROP";
-            const year = new Date().getFullYear();
-
-            const { data: lastProposal, error: numberError } =
-              await supabase
-                .from("proposals")
-                .select("proposal_number")
-                .like("proposal_number", `${prefix}-${year}-%`)
-                .order("created_at", { ascending: false })
-                .limit(1)
-                .maybeSingle();
-
-            if (!active) return;
-
-            if (numberError) {
-              setError(numberError.message);
-            } else {
-              setProposalNumber(
-                createProposalNumber(
-                  prefix,
-                  lastProposal?.proposal_number ?? null,
-                ),
-              );
-            }
-
-            setLoading(false);
-            return;
-          }
+        if (!hasSupabaseConfig()) {
+          await loadGuestFormData();
+          return;
         }
 
-        if (useGuestStorage) {
-          const guestClients = getGuestRecords("clients");
-          const guestProjects = getGuestRecords("projects");
-          const guestSettings =
-            getGuestRecords("business_settings")[0] ?? null;
-          const guestProposals = getGuestRecords("proposals");
+        const supabase = createClient();
 
-          if (!active) return;
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
 
-          setClients(
-            guestClients.map((client) => ({
-              id: client.id,
-              name: client.name,
-              company: client.company,
-              email: client.email,
-              phone: client.phone,
-              address: client.address,
-              website: client.website,
-            })),
-          );
+        if (authError && !isMissingSession(authError)) {
+          throw authError;
+        }
 
-          setProjects(
-            guestProjects.map((project) => ({
-              id: project.id,
-              title: project.title,
-              client_id: project.client_id,
-            })),
-          );
+        if (!user) {
+          await loadGuestFormData();
+          return;
+        }
 
-          if (guestSettings) {
-            const settings: BusinessSettings = {
-              business_name: guestSettings.business_name,
-              email: guestSettings.email,
-              phone: guestSettings.phone,
-              website: guestSettings.website,
-              address: guestSettings.address,
-              city: guestSettings.city,
-              country: guestSettings.country,
-              tax_number: guestSettings.tax_number,
-              default_currency: guestSettings.default_currency,
-              proposal_prefix: guestSettings.proposal_prefix,
-            };
-
-            setBusiness(settings);
-
-            if (settings.default_currency) {
-              setCurrency(settings.default_currency);
-            }
-          }
-
-          const prefix = guestSettings?.proposal_prefix || "PROP";
-          const year = new Date().getFullYear();
-
-          const lastProposal = guestProposals
-            .filter((proposal) =>
-              proposal.proposal_number.startsWith(`${prefix}-${year}-`),
+        const [
+          { data: clientData, error: clientError },
+          { data: projectData, error: projectError },
+          { data: settingsData, error: settingsError },
+        ] = await Promise.all([
+          supabase
+            .from("clients")
+            .select(
+              "id, name, company, email, phone, address, website",
             )
-            .sort(
-              (a, b) =>
-                new Date(b.created_at).getTime() -
-                new Date(a.created_at).getTime(),
-            )[0];
+            .order("name"),
 
-          setProposalNumber(
-            createProposalNumber(
-              prefix,
-              lastProposal?.proposal_number ?? null,
-            ),
+          supabase
+            .from("projects")
+            .select("id, title, client_id")
+            .order("created_at", { ascending: false }),
+
+          supabase
+            .from("business_settings")
+            .select(
+              "business_name, email, phone, website, address, city, country, tax_number, default_currency, proposal_prefix",
+            )
+            .maybeSingle(),
+        ]);
+
+        if (!active) return;
+
+        if (clientError || projectError || settingsError) {
+          throw new Error(
+            clientError?.message ||
+              projectError?.message ||
+              settingsError?.message ||
+              "Could not load proposal information.",
           );
         }
+
+        const settings = settingsData;
+
+        setClients(clientData ?? []);
+        setProjects(projectData ?? []);
+        setBusiness(settings);
+
+        if (settings?.default_currency) {
+          setCurrency(settings.default_currency);
+        }
+
+        const prefix = settings?.proposal_prefix || "PROP";
+        const year = new Date().getFullYear();
+
+        const { data: lastProposal, error: numberError } =
+          await supabase
+            .from("proposals")
+            .select("proposal_number")
+            .like("proposal_number", `${prefix}-${year}-%`)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+        if (!active) return;
+
+        if (numberError) {
+          throw numberError;
+        }
+
+        setProposalNumber(
+          createProposalNumber(
+            prefix,
+            lastProposal?.proposal_number ?? null,
+          ),
+        );
       } catch (err) {
         if (active) {
           setError(
@@ -299,9 +317,9 @@ export default function NewProposalPage() {
               : "Could not load proposal information.",
           );
         }
+      } finally {
+        if (active) setLoading(false);
       }
-
-      if (active) setLoading(false);
     }
 
     void loadFormData();
@@ -420,9 +438,7 @@ export default function NewProposalPage() {
 
     try {
       let useGuestStorage = !hasSupabaseConfig();
-      let supabase:
-        | ReturnType<typeof createClient>
-        | null = null;
+      let supabase: ReturnType<typeof createClient> | null = null;
       let userId: string | null = null;
 
       if (!useGuestStorage) {
@@ -433,7 +449,11 @@ export default function NewProposalPage() {
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError || !user) {
+        if (authError && !isMissingSession(authError)) {
+          throw authError;
+        }
+
+        if (!user) {
           useGuestStorage = true;
         } else {
           userId = user.id;
@@ -442,10 +462,9 @@ export default function NewProposalPage() {
 
       if (useGuestStorage) {
         const now = new Date().toISOString();
-
         const proposalId = createGuestId();
 
-        saveGuestRecord("proposals", {
+        await saveGuestRecord("proposals", {
           id: proposalId,
           client_id: clientId,
           project_id: projectId || null,
@@ -468,7 +487,12 @@ export default function NewProposalPage() {
           updated_at: now,
         });
 
-        void recordWorkspaceActivity({ entity_type: "proposal", entity_id: proposalId, action: "created", description: `Created proposal ${title.trim()}` });
+        void recordWorkspaceActivity({
+          entity_type: "proposal",
+          entity_id: proposalId,
+          action: "created",
+          description: `Created proposal ${title.trim()}`,
+        });
 
         router.push(`/proposals/${proposalId}`);
         router.refresh();
@@ -510,7 +534,12 @@ export default function NewProposalPage() {
         );
       }
 
-      void recordWorkspaceActivity({ entity_type: "proposal", entity_id: proposal.id, action: "created", description: `Created proposal ${title.trim()}` });
+      void recordWorkspaceActivity({
+        entity_type: "proposal",
+        entity_id: proposal.id,
+        action: "created",
+        description: `Created proposal ${title.trim()}`,
+      });
 
       router.push(`/proposals/${proposal.id}`);
       router.refresh();
@@ -526,7 +555,7 @@ export default function NewProposalPage() {
 
   if (loading) {
     return (
-      <p className="p-10 text-center text-sm text-text-secondary">
+      <p className="py-10 text-center text-sm text-text-secondary">
         Loading proposal form...
       </p>
     );
@@ -820,7 +849,7 @@ export default function NewProposalPage() {
           <div className="flex justify-end gap-3 border-t border-border pt-5">
             <Link
               href="/proposals"
-              className="inline-flex items-center rounded-lg border border-border px-4 py-2 text-sm font-medium text-text-secondary hover:bg-[#FAF9FD]"
+              className="inline-flex items-center rounded-lg border border-border px-4 py-2 text-sm font-medium text-text-secondary hover:bg-[#FAF8FF]"
             >
               Cancel
             </Link>

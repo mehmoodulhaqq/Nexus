@@ -187,7 +187,7 @@ export default function SignUpPage() {
             checked={migrateWorkspace}
             onChange={(event) => setMigrateWorkspace(event.target.checked)}
             disabled={busy}
-            className="mt-0.5 accent-[#8B7CF6]"
+            className="mt-0.5 accent-[#9B8AFB]"
           />
           <span>
             Transfer my guest workspace into this account. You will review and confirm before anything is moved.
@@ -198,7 +198,7 @@ export default function SignUpPage() {
           type="button"
           onClick={handleGoogleSignUp}
           disabled={busy}
-          className="flex w-full items-center justify-center gap-3 rounded-lg border border-border bg-white px-4 py-3 text-sm font-semibold text-text-main transition hover:bg-[#FAF9FD] disabled:cursor-not-allowed disabled:opacity-60"
+          className="flex w-full items-center justify-center gap-3 rounded-lg border border-border bg-white px-4 py-3 text-sm font-semibold text-text-main transition hover:bg-[#FAF8FF] disabled:cursor-not-allowed disabled:opacity-60"
         >
           <GoogleIcon />
           {googleLoading

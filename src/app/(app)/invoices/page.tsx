@@ -322,7 +322,7 @@ export default function InvoicesPage() {
 
         <Link
           href="/invoices/new"
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#8B7CF6] px-4 text-sm font-medium text-white transition hover:bg-[#7767E8]"
+          className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-medium text-white transition-colors hover:bg-primary-hover"
         >
           <Plus size={17} />
           Create invoice
@@ -367,7 +367,7 @@ export default function InvoicesPage() {
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search invoice or client..."
-              className="h-10 w-full rounded-xl border border-[#EAE8F1] bg-[#FAF9FD] pl-10 pr-3 text-sm text-[#242235] outline-none transition placeholder:text-[#A5A2B1] focus:border-[#8B7CF6] focus:ring-2 focus:ring-[#8B7CF6]/10"
+              className="h-10 w-full rounded-xl border border-[#EAE8F1] bg-[#FAF8FF] pl-10 pr-3 text-sm text-[#242235] outline-none transition placeholder:text-[#A5A2B1] focus:border-[#9B8AFB] focus:ring-2 focus:ring-[#9B8AFB]/10"
             />
           </div>
 
@@ -378,8 +378,8 @@ export default function InvoicesPage() {
                 onClick={() => setActiveFilter(filter.value)}
                 className={`rounded-lg px-3 py-2 text-xs font-medium transition ${
                   activeFilter === filter.value
-                    ? "bg-[#F0EDFF] text-[#6F5FE2]"
-                    : "text-[#777487] hover:bg-[#F6F5FA]"
+                    ? "bg-[#F0ECFF] text-[#6F5FE2]"
+                    : "text-[#777487] hover:bg-[#F7F5FC]"
                 }`}
               >
                 {filter.label}
@@ -401,7 +401,7 @@ export default function InvoicesPage() {
           </div>
         ) : filteredInvoices.length === 0 ? (
           <div className="flex min-h-72 flex-col items-center justify-center px-5 text-center">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F0EDFF] text-[#8B7CF6]">
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F0ECFF] text-[#9B8AFB]">
               <FileText size={22} />
             </div>
 
@@ -420,7 +420,7 @@ export default function InvoicesPage() {
             {invoices.length === 0 && (
               <Link
                 href="/invoices/new"
-                className="mt-4 text-sm font-medium text-[#7767E8] hover:underline"
+                className="mt-4 text-sm font-medium text-[#8875ED] hover:underline"
               >
                 Create your first invoice
               </Link>
@@ -430,7 +430,7 @@ export default function InvoicesPage() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-left">
               <thead>
-                <tr className="border-b border-[#EAE8F1] bg-[#FAF9FD] text-xs text-[#777487]">
+                <tr className="border-b border-[#EAE8F1] bg-[#FAF8FF] text-xs text-[#777487]">
                   <th className="px-5 py-3 font-medium">Invoice</th>
                   <th className="px-5 py-3 font-medium">Client</th>
                   <th className="px-5 py-3 font-medium">Issue date</th>
@@ -502,7 +502,7 @@ export default function InvoicesPage() {
                       <Link
                         href={`/invoices/${invoice.id}`}
                         aria-label={`Open invoice ${invoice.invoice_number}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#9996A8] transition hover:bg-[#F0EDFF] hover:text-[#7767E8]"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#9996A8] transition hover:bg-[#F0ECFF] hover:text-[#8875ED]"
                       >
                         <ArrowUpRight size={17} />
                       </Link>

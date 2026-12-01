@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
@@ -5,9 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/browser";
 import { recordWorkspaceActivity } from "@/lib/activity";
-import {
-  createGuestId,
-} from "@/lib/guest/storage";
+import { createGuestId } from "@/lib/guest/storage";
 import {
   getGuestRecords,
   saveGuestRecord,
@@ -39,6 +38,27 @@ function hasSupabaseConfig() {
   );
 }
 
+function isMissingSession(error: {
+  name?: string;
+  message?: string;
+}) {
+  return (
+    error.name === "AuthSessionMissingError" ||
+    error.message?.toLowerCase().includes("auth session missing") ||
+    error.message?.toLowerCase().includes("session_not_found")
+  );
+}
+
+function getGuestClients(): ClientOption[] {
+  return getGuestRecords("clients")
+    .map((client) => ({
+      id: client.id,
+      name: client.name,
+      company: client.company,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export default function NewProjectPage() {
   const router = useRouter();
 
@@ -66,12 +86,15 @@ export default function NewProjectPage() {
       try {
         if (hasSupabaseConfig()) {
           const supabase = createClient();
+
           const {
             data: { user },
             error: authError,
           } = await supabase.auth.getUser();
 
-          if (authError) throw authError;
+          if (authError && !isMissingSession(authError)) {
+            throw authError;
+          }
 
           if (user) {
             const { data, error: queryError } = await supabase
@@ -86,13 +109,7 @@ export default function NewProjectPage() {
           }
         }
 
-        const guestClients = getGuestRecords("clients")
-          .map((client) => ({
-            id: client.id,
-            name: client.name,
-            company: client.company,
-          }))
-          .sort((a, b) => a.name.localeCompare(b.name));
+        const guestClients = getGuestClients();
 
         if (active) setClients(guestClients);
       } catch (err) {
@@ -153,12 +170,15 @@ export default function NewProjectPage() {
     try {
       if (hasSupabaseConfig()) {
         const supabase = createClient();
+
         const {
           data: { user },
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError) throw authError;
+        if (authError && !isMissingSession(authError)) {
+          throw authError;
+        }
 
         if (user) {
           const { data, error: insertError } = await supabase
@@ -181,7 +201,12 @@ export default function NewProjectPage() {
 
           if (insertError) throw insertError;
 
-          void recordWorkspaceActivity({ entity_type: "project", entity_id: data.id, action: "created", description: `Created project ${title}` });
+          void recordWorkspaceActivity({
+            entity_type: "project",
+            entity_id: data.id,
+            action: "created",
+            description: `Created project ${title}`,
+          });
 
           router.push(`/projects/${data.id}`);
           router.refresh();
@@ -189,6 +214,7 @@ export default function NewProjectPage() {
         }
       }
 
+      // Guest mode: save the project in browser storage.
       const now = new Date().toISOString();
       const projectId = createGuestId();
 
@@ -210,7 +236,13 @@ export default function NewProjectPage() {
       } as GuestRecord<"projects">;
 
       saveGuestRecord("projects", guestProject);
-      void recordWorkspaceActivity({ entity_type: "project", entity_id: projectId, action: "created", description: `Created project ${title}` });
+
+      void recordWorkspaceActivity({
+        entity_type: "project",
+        entity_id: projectId,
+        action: "created",
+        description: `Created project ${title}`,
+      });
 
       router.push(`/projects/${projectId}`);
       router.refresh();
@@ -386,7 +418,7 @@ export default function NewProjectPage() {
         <div className="flex justify-end gap-3 border-t border-border pt-5">
           <Link
             href="/projects"
-            className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-[#FAF9FD]"
+            className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-[#FAF8FF]"
           >
             Cancel
           </Link>
