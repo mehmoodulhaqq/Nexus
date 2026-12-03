@@ -693,7 +693,7 @@ export default function InvoiceDetailsPage() {
         @media print {
           @page {
             size: A4;
-            margin: 14mm;
+            margin: 0;
           }
 
           body * {
@@ -715,6 +715,9 @@ export default function InvoiceDetailsPage() {
             border: none !important;
             border-radius: 0 !important;
             box-shadow: none !important;
+            padding: 14mm !important;
+            -webkit-box-decoration-break: clone;
+            box-decoration-break: clone;
           }
         }
       `}</style>

@@ -203,18 +203,6 @@ const styles = StyleSheet.create({
     borderTopColor: "#EAE8F1",
   },
 
-  footer: {
-    position: "absolute",
-    bottom: 22,
-    left: 44,
-    right: 44,
-    borderTopWidth: 1,
-    borderTopColor: "#EAE8F1",
-    paddingTop: 8,
-    color: "#9996A8",
-    fontSize: 8,
-    textAlign: "center",
-  },
 });
 
 function money(value: number, currency: string) {
@@ -461,11 +449,6 @@ function InvoiceDocument({ invoice }: { invoice: InvoicePDFData }) {
         React.createElement(Text, { style: styles.muted }, invoice.notes),
       ),
 
-    React.createElement(
-      Text,
-      { style: styles.footer, fixed: true, key: "footer" },
-      `${business.business_name || "Nexus"} · Thank you for your business`,
-    ),
   ].filter(Boolean);
 
   return React.createElement(

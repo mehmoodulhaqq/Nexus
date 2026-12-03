@@ -1,7 +1,7 @@
 import type { FunctionDeclaration } from "@google/genai";
 
 export const AI_TOOL_DECLARATIONS: FunctionDeclaration[] = [
-  ...(["clients", "projects", "proposals", "invoices"] as const).map((entity) => ({
+  ...(["clients", "projects", "tasks", "proposals", "invoices", "payments"] as const).map((entity) => ({
     name: `search_${entity}`,
     description: `Search the signed-in user's ${entity}.`,
     parametersJsonSchema: {

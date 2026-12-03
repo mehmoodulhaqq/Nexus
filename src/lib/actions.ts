@@ -43,6 +43,7 @@ export async function getAIConversations() {
     return {
       success: true as const,
       guest: true as const,
+      owner_id: "guest",
       data: [] as ConversationSummary[],
     };
   }
@@ -66,6 +67,7 @@ export async function getAIConversations() {
     return {
       success: true as const,
       guest: true as const,
+      owner_id: "guest",
       data: [] as ConversationSummary[],
     };
   }
@@ -90,6 +92,7 @@ export async function getAIConversations() {
   return {
     success: true as const,
     guest: false as const,
+    owner_id: user.id,
     data: data ?? [],
   };
 }

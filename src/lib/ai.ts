@@ -297,6 +297,16 @@ export async function generateBusinessAIResponse({
           else result = { error: "Only one write action can be prepared at a time. Ask the user to handle actions one by one." };
         }
       } catch (error) {
+        if (
+          name.startsWith("search_") ||
+          name === "get_business_summary"
+        ) {
+          throw new Error(
+            error instanceof Error
+              ? error.message
+              : "Workspace retrieval failed. No data was returned.",
+          );
+        }
         result = { error: error instanceof Error ? error.message : "The requested action could not be prepared." };
       }
       functionResponses.push({

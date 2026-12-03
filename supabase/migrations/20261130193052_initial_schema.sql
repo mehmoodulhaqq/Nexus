@@ -1,3 +1,4 @@
+
 -- =====================================================
 -- NEXUS — INITIAL DATABASE SCHEMA
 -- 13 core tables + private file storage
@@ -20,7 +21,6 @@ $$;
 
 -- -----------------------------------------------------
 -- 2. Profiles
--- One profile per authenticated user
 -- -----------------------------------------------------
 
 create table public.profiles (
@@ -182,7 +182,6 @@ create table public.invoices (
   notes text,
   payment_terms text,
 
-  -- Preserve details as they were when the invoice was issued.
   business_snapshot jsonb not null default '{}'::jsonb,
   client_snapshot jsonb not null default '{}'::jsonb,
 
@@ -317,7 +316,11 @@ create table public.ai_conversations (
     check (
       (context_type is null and context_id is null)
       or (context_type is not null and context_id is not null)
-    )
+    ),
+
+  -- Required by the composite foreign key in ai_messages.
+  constraint ai_conversations_id_user_unique
+    unique (id, user_id)
 );
 
 -- -----------------------------------------------------

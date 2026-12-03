@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { createClient } from "@/lib/supabase/browser";
 
 const navigation = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
@@ -65,8 +66,59 @@ interface AppShellProps {
 
 export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
+  const isAIPage = pathname === "/ai";
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [identity, setIdentity] = useState({ name: "Guest workspace", initial: "G" });
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadIdentity() {
+      try {
+        const supabase = createClient();
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) {
+          if (active) setIdentity({ name: "Guest workspace", initial: "G" });
+          return;
+        }
+
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("full_name")
+          .eq("id", user.id)
+          .maybeSingle();
+
+        const metadataName =
+          user.user_metadata?.full_name || user.user_metadata?.name;
+        const name =
+          profile?.full_name?.trim() ||
+          (typeof metadataName === "string" ? metadataName.trim() : "") ||
+          user.email?.split("@")[0] ||
+          "Your account";
+
+        if (active) setIdentity({ name, initial: Array.from(name)[0]?.toUpperCase() || "U" });
+      } catch {
+        if (active) setIdentity({ name: "Your account", initial: "U" });
+      }
+    }
+
+    void loadIdentity();
+    let subscription: { unsubscribe: () => void } | undefined;
+    try {
+      const supabase = createClient();
+      subscription = supabase.auth.onAuthStateChange(() => {
+        window.setTimeout(() => void loadIdentity(), 0);
+      }).data.subscription;
+    } catch {
+      // Guest mode can run without Supabase configuration.
+    }
+
+    return () => {
+      active = false;
+      subscription?.unsubscribe();
+    };
+  }, []);
 
   const pageUsesOwnContainer = [
     "/dashboard",
@@ -217,12 +269,12 @@ export function AppShell({ children }: AppShellProps) {
 
           <div className="flex items-center gap-3 rounded-xl border border-violet-100 bg-gradient-to-br from-violet-50 to-white p-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-violet-600 to-purple-800 text-sm font-bold text-white shadow-sm">
-              M
+              {identity.initial}
             </div>
 
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold text-text-main">
-                My Workspace
+                {identity.name}
               </p>
               <p className="text-xs text-text-secondary">
                 Personal account
@@ -265,19 +317,24 @@ export function AppShell({ children }: AppShellProps) {
             </div>
 
             <div className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-violet-100 bg-violet-50 text-sm font-semibold text-violet-700">
-              M
+              {identity.initial}
             </div>
           </div>
         </header>
 
         {/* Page Content */}
-        <main className="min-h-[calc(100vh-76px)] pb-28 lg:pb-0">
+        <main
+          className={cn(
+            isAIPage
+              ? "h-[calc(100dvh-152px)] min-h-0 overflow-hidden pb-0 lg:h-[calc(100dvh-76px)]"
+              : "min-h-[calc(100vh-76px)] pb-28 lg:pb-0",
+          )}
+        >
           <div
-            className={
-              pageUsesOwnContainer
-                ? undefined
-                : "workspace-content"
-            }
+            className={cn(
+              pageUsesOwnContainer ? undefined : "workspace-content",
+              isAIPage && "h-full min-h-0",
+            )}
           >
             {children}
           </div>

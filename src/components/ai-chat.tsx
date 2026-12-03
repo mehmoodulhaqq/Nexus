@@ -49,6 +49,44 @@ type AITool =
   | "project_assistant"
   | "general_chat";
 
+type PersistedChatState = {
+  tool: AITool;
+  conversationId: string | null;
+  guest: boolean;
+  messages: ConversationMessage[];
+  pendingAction: PendingAIAction | null;
+  actionResult: { message: string; url: string } | null;
+  status: "idle" | "pending" | "complete" | "failed";
+  error: string;
+  updatedAt: number;
+};
+
+const AI_CHAT_STORAGE_KEY = "nexus-ai-chat-state";
+
+function saveAIChatState(state: PersistedChatState, ownerId: string) {
+  try {
+    sessionStorage.setItem(`${AI_CHAT_STORAGE_KEY}:${ownerId}`, JSON.stringify(state));
+  } catch {
+    // Session storage may be unavailable; the current conversation still works.
+  }
+}
+
+function readAIChatState(ownerId: string): PersistedChatState | null {
+  try {
+    const value: unknown = JSON.parse(sessionStorage.getItem(`${AI_CHAT_STORAGE_KEY}:${ownerId}`) ?? "null");
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const state = value as Partial<PersistedChatState>;
+    if (
+      !AI_TOOLS.some((item) => item.value === state.tool) ||
+      !Array.isArray(state.messages) ||
+      !["idle", "pending", "complete", "failed"].includes(state.status ?? "")
+    ) return null;
+    return state as PersistedChatState;
+  } catch {
+    return null;
+  }
+}
+
 const AI_TOOLS: {
   value: AITool;
   label: string;
@@ -173,6 +211,36 @@ function saveGuestMessage(
   });
 }
 
+async function readAIResponse(response: Response) {
+  const raw = await response.text();
+  let result: unknown;
+
+  try {
+    result = JSON.parse(raw);
+  } catch {
+    throw new Error(
+      response.ok
+        ? "Nexus AI returned an unreadable response. Please try again."
+        : `Nexus AI could not complete the request (HTTP ${response.status}). Please try again.`,
+    );
+  }
+
+  if (!result || typeof result !== "object" || Array.isArray(result)) {
+    throw new Error("Nexus AI returned an invalid response. Please try again.");
+  }
+
+  const data = result as Record<string, unknown>;
+  if (!response.ok || data.success !== true) {
+    throw new Error(
+      typeof data.error === "string"
+        ? data.error
+        : "Nexus AI could not complete the request. Please try again.",
+    );
+  }
+
+  return data;
+}
+
 export default function AIChat() {
   const [conversations, setConversations] = useState<
     ConversationSummary[]
@@ -187,6 +255,7 @@ export default function AIChat() {
   const [input, setInput] = useState("");
 
   const [isGuest, setIsGuest] = useState(false);
+  const [chatOwnerId, setChatOwnerId] = useState<string | null>(null);
   const [loadingConversations, setLoadingConversations] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [sending, setSending] = useState(false);
@@ -199,6 +268,7 @@ export default function AIChat() {
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const sendLockRef = useRef(false);
 
   const selectedTool = AI_TOOLS.find((item) => item.value === tool)!;
 
@@ -213,9 +283,11 @@ export default function AIChat() {
 
       if (result.guest) {
         setIsGuest(true);
+        setChatOwnerId(result.owner_id);
         setConversations(getGuestConversations());
       } else {
         setIsGuest(false);
+        setChatOwnerId(result.owner_id);
         setConversations(result.data);
       }
     } catch {
@@ -230,16 +302,73 @@ export default function AIChat() {
   }, [loadConversations]);
 
   useEffect(() => {
+    const applySavedState = (saved: PersistedChatState) => {
+      setTool(saved.tool);
+      setActiveConversationId(saved.conversationId);
+      setIsGuest(saved.guest);
+      setMessages(saved.messages);
+      setPendingAction(saved.pendingAction);
+      setActionResult(saved.actionResult);
+      setError(saved.error);
+      setSending(saved.status === "pending");
+      sendLockRef.current = saved.status === "pending";
+    };
+
+    if (!chatOwnerId) return;
+    let saved = readAIChatState(chatOwnerId);
+    if (!saved) return;
+    applySavedState(saved);
+
+    if (saved.status !== "pending") return;
+
+    const poll = window.setInterval(() => {
+      const latest = readAIChatState(chatOwnerId);
+      if (!latest) return;
+
+      if (latest.status === "pending" && new Date().getTime() - latest.updatedAt > 120_000) {
+        saved = {
+          ...latest,
+          status: "failed",
+          error: "That AI request was interrupted. Review your message and send it again.",
+          updatedAt: new Date().getTime(),
+        };
+        saveAIChatState(saved, chatOwnerId);
+      } else {
+        saved = latest;
+      }
+
+      if (saved.status !== "pending") {
+        applySavedState(saved);
+        window.clearInterval(poll);
+      }
+    }, 500);
+
+    return () => window.clearInterval(poll);
+  }, [chatOwnerId]);
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, sending]);
 
-  function startNewConversation() {
+  function startNewConversation(nextTool = tool) {
+    if (sending) return;
     setActiveConversationId(null);
     setMessages([]);
     setInput("");
     setError("");
     setPendingAction(null);
     setActionResult(null);
+    saveAIChatState({
+      tool: nextTool,
+      conversationId: null,
+      guest: isGuest,
+      messages: [],
+      pendingAction: null,
+      actionResult: null,
+      status: "idle",
+      error: "",
+      updatedAt: new Date().getTime(),
+    }, chatOwnerId ?? "guest");
     textareaRef.current?.focus();
   }
 
@@ -256,12 +385,35 @@ export default function AIChat() {
 
     try {
       if (isGuest) {
-        setMessages(getGuestMessages(conversation.id));
+        const guestMessages = getGuestMessages(conversation.id);
+        setMessages(guestMessages);
+        saveAIChatState({
+          tool: conversation.tool as AITool,
+          conversationId: conversation.id,
+          guest: true,
+          messages: guestMessages,
+          pendingAction: null,
+          actionResult: null,
+          status: "complete",
+          error: "",
+          updatedAt: new Date().getTime(),
+        }, chatOwnerId ?? "guest");
       } else {
         const result = await getAIConversationMessages(conversation.id);
 
         if (result.success) {
           setMessages(result.data);
+          saveAIChatState({
+            tool: conversation.tool as AITool,
+            conversationId: conversation.id,
+            guest: false,
+            messages: result.data,
+            pendingAction: null,
+            actionResult: null,
+            status: "complete",
+            error: "",
+            updatedAt: new Date().getTime(),
+          }, chatOwnerId ?? "guest");
         } else {
           setError(result.error);
         }
@@ -277,7 +429,7 @@ export default function AIChat() {
     if (sending) return;
 
     setTool(nextTool);
-    startNewConversation();
+    startNewConversation(nextTool);
   }
 
   async function sendMessage(
@@ -288,8 +440,9 @@ export default function AIChat() {
 
     const message = (customMessage ?? input).trim();
 
-    if (!message || sending) return;
+    if (!message || sending || sendLockRef.current) return;
 
+    sendLockRef.current = true;
     setError("");
     setSending(true);
     setInput("");
@@ -307,7 +460,8 @@ export default function AIChat() {
       (item) => !item.id.startsWith("temporary-"),
     );
 
-    setMessages((current) => [...current, temporaryMessage]);
+    const optimisticMessages = [...messages, temporaryMessage];
+    setMessages(optimisticMessages);
 
     let guestConversationId = activeConversationId;
 
@@ -341,6 +495,18 @@ export default function AIChat() {
         );
       }
 
+      saveAIChatState({
+        tool,
+        conversationId: guestConversationId,
+        guest: isGuest,
+        messages: optimisticMessages,
+        pendingAction: null,
+        actionResult: null,
+        status: "pending",
+        error: "",
+        updatedAt: new Date().getTime(),
+      }, chatOwnerId ?? "guest");
+
       const response = await fetch("/api/ai", {
         method: "POST",
         headers: {
@@ -361,17 +527,22 @@ export default function AIChat() {
         }),
       });
 
-      const result = await response.json();
+      const result = await readAIResponse(response);
 
-      if (!response.ok || !result.success) {
-        throw new Error(
-          result.error || "Could not generate a response.",
-        );
+      if (typeof result.message !== "string") {
+        throw new Error("Nexus AI returned an empty response. Please try again.");
+      }
+      const responseConversationId =
+        typeof result.conversation_id === "string"
+          ? result.conversation_id
+          : null;
+      if (!isGuest && !responseConversationId) {
+        throw new Error("Nexus AI returned an invalid conversation response. Please try again.");
       }
 
       if (!isGuest) {
-        setActiveConversationId(result.conversation_id);
-        setPendingAction(result.pending_action ?? null);
+        setActiveConversationId(responseConversationId);
+        setPendingAction((result.pending_action as PendingAIAction | undefined) ?? null);
         setActionResult(null);
       }
 
@@ -383,6 +554,19 @@ export default function AIChat() {
         content: result.message,
         created_at: new Date().toISOString(),
       };
+
+      const completedMessages = [...optimisticMessages, assistantMessage];
+      saveAIChatState({
+        tool,
+        conversationId: isGuest ? guestConversationId : responseConversationId,
+        guest: isGuest,
+        messages: completedMessages,
+        pendingAction: isGuest ? null : ((result.pending_action as PendingAIAction | undefined) ?? null),
+        actionResult: null,
+        status: "complete",
+        error: "",
+        updatedAt: new Date().getTime(),
+      }, chatOwnerId ?? "guest");
 
       if (isGuest && guestConversationId) {
         saveGuestRecord("ai_messages", {
@@ -408,21 +592,32 @@ export default function AIChat() {
         setConversations(getGuestConversations());
       }
 
-      setMessages((current) => [
-        ...current,
-        assistantMessage,
-      ]);
+      setMessages(completedMessages);
 
       if (!isGuest) {
         await loadConversations();
       }
     } catch (sendError) {
-      setError(
-        sendError instanceof Error
+      const messageText =
+        sendError instanceof TypeError
+          ? "Could not connect to Nexus AI. Check your connection and try again."
+          : sendError instanceof Error
           ? sendError.message
-          : "Something went wrong. Please try again.",
-      );
+          : "Something went wrong. Please try again.";
+      setError(messageText);
+      saveAIChatState({
+        tool,
+        conversationId: guestConversationId,
+        guest: isGuest,
+        messages: optimisticMessages,
+        pendingAction: null,
+        actionResult: null,
+        status: "failed",
+        error: messageText,
+        updatedAt: new Date().getTime(),
+      }, chatOwnerId ?? "guest");
     } finally {
+      sendLockRef.current = false;
       setSending(false);
       textareaRef.current?.focus();
     }
@@ -443,14 +638,31 @@ export default function AIChat() {
           tool,
         }),
       });
-      const result = await response.json();
-      if (!response.ok || !result.success) {
-        throw new Error(result.error || "Could not save this action.");
+      const result = await readAIResponse(response);
+      if (!result.result || typeof result.result !== "object") {
+        throw new Error("Nexus could not confirm the action result.");
       }
       setPendingAction(null);
-      setActionResult(result.result);
+      setActionResult(result.result as { message: string; url: string });
+      saveAIChatState({
+        tool,
+        conversationId: activeConversationId,
+        guest: false,
+        messages,
+        pendingAction: null,
+        actionResult: result.result as { message: string; url: string },
+        status: "complete",
+        error: "",
+        updatedAt: new Date().getTime(),
+      }, chatOwnerId ?? "guest");
     } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : "Could not save this action.");
+      setError(
+        actionError instanceof TypeError
+          ? "Could not connect to Nexus AI. Check your connection and try again."
+          : actionError instanceof Error
+            ? actionError.message
+            : "Could not save this action.",
+      );
     } finally {
       setSavingAction(false);
     }
@@ -509,12 +721,12 @@ export default function AIChat() {
   }
 
   return (
-    <div className="flex min-h-[650px] overflow-hidden rounded-xl border border-border bg-white">
+    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-white">
       {/* Conversation sidebar */}
       <aside className="hidden w-64 shrink-0 flex-col border-r border-border bg-[#FCFBFE] md:flex">
         <div className="border-b border-border p-4">
           <Button
-            onClick={startNewConversation}
+                    onClick={() => startNewConversation()}
             className="w-full"
             leftIcon={<Plus size={16} />}
           >
@@ -633,7 +845,7 @@ export default function AIChat() {
 
             <button
               type="button"
-              onClick={startNewConversation}
+              onClick={() => startNewConversation()}
               className="flex h-9 w-9 items-center justify-center rounded-lg border border-border text-text-secondary hover:bg-[#FAF8FF] md:hidden"
               aria-label="New conversation"
             >
@@ -739,7 +951,20 @@ export default function AIChat() {
                   key={`${pendingAction.name}-${JSON.stringify(pendingAction.args)}`}
                   action={pendingAction}
                   onConfirm={(action) => void confirmAction(action)}
-                  onCancel={() => setPendingAction(null)}
+                  onCancel={() => {
+                    setPendingAction(null);
+                    saveAIChatState({
+                      tool,
+                      conversationId: activeConversationId,
+                      guest: isGuest,
+                      messages,
+                      pendingAction: null,
+                      actionResult,
+                      status: "complete",
+                      error: "",
+                      updatedAt: new Date().getTime(),
+                    }, chatOwnerId ?? "guest");
+                  }}
                   saving={savingAction}
                 />
               )}

@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function AIPage() {
   return (
-    <div className="page-container space-y-5">
+    <div className="page-container flex h-full min-h-0 flex-col gap-3 overflow-hidden">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <div className="flex items-center gap-2">
