@@ -3,8 +3,11 @@ import { createClient } from "@/lib/supabase/server";
 import { aiMessageSchema } from "@/lib/validation";
 import {
   generateAIResponse,
+  generateBusinessAIResponse,
   type AIHistoryMessage,
 } from "@/lib/ai";
+import { confirmAIAction } from "@/lib/ai/execute-tool";
+import type { PendingAIAction } from "@/lib/ai/tools";
 
 export const maxDuration = 30;
 
@@ -205,6 +208,32 @@ export async function POST(request: Request) {
       ? (await supabase.auth.getUser()).data.user
       : null;
 
+    const requestRecord = body as Record<string, unknown>;
+    if (requestRecord.action === "execute") {
+      if (!supabase || !user) {
+        return NextResponse.json({ error: "Sign in to perform workspace actions." }, { status: 401 });
+      }
+      const pending = requestRecord.pending_action;
+      if (!pending || typeof pending !== "object" || Array.isArray(pending)) {
+        return NextResponse.json({ error: "The action to confirm is invalid." }, { status: 400 });
+      }
+      const { name, args } = pending as Record<string, unknown>;
+      if (typeof name !== "string" || !args || typeof args !== "object" || Array.isArray(args)) {
+        return NextResponse.json({ error: "The action to confirm is invalid." }, { status: 400 });
+      }
+      try {
+        const result = await confirmAIAction(supabase, user.id, {
+          name,
+          args: args as Record<string, unknown>,
+        } as PendingAIAction);
+        return NextResponse.json({ success: true, result });
+      } catch (actionError) {
+        return NextResponse.json({
+          error: actionError instanceof Error ? actionError.message : "The action could not be completed.",
+        }, { status: 400 });
+      }
+    }
+
     // Guest requests do not create or access Supabase records.
     if (!user) {
       const limit = takeGuestRequest(request);
@@ -373,14 +402,19 @@ export async function POST(request: Request) {
     }
 
     let answer: string;
+    let pendingAction: PendingAIAction | undefined;
 
     try {
-      answer = await generateAIResponse({
+      const aiResponse = await generateBusinessAIResponse({
         tool,
         message,
         history,
         context,
+        supabase,
+        userId: user.id,
       });
+      answer = aiResponse.message;
+      pendingAction = aiResponse.pending_action;
     } catch (aiError) {
       console.error("Nexus AI generation error:", aiError);
 
@@ -431,6 +465,7 @@ export async function POST(request: Request) {
       guest: false,
       conversation_id: conversationId,
       message: answer,
+      ...(pendingAction ? { pending_action: pendingAction } : {}),
     });
   } catch (error) {
     console.error("Nexus AI API error:", error);

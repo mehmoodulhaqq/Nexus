@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -185,9 +186,9 @@ export default function ClientsPage() {
   }, [clients, search]);
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
+    <div className="space-y-6 sm:space-y-8">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center sm:gap-4">
+        <div className="min-w-0">
           <h1 className="font-heading text-2xl font-bold text-text-main">
             Clients
           </h1>
@@ -198,35 +199,35 @@ export default function ClientsPage() {
 
         <Link
           href="/clients/new"
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover"
+          className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover sm:w-auto"
         >
           <Plus size={17} />
           Add client
         </Link>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="rounded-xl border border-border bg-white p-5">
-          <div className="flex items-center justify-between">
-            <p className="text-sm text-text-secondary">Total clients</p>
-            <Users size={19} className="text-primary" />
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+        <div className="min-w-0 rounded-xl border border-border bg-white p-3 sm:p-5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-text-secondary sm:text-sm">Total clients</p>
+            <Users size={17} className="shrink-0 text-primary sm:size-[19px]" />
           </div>
-          <p className="mt-3 text-2xl font-bold text-text-main">
+          <p className="mt-2 text-xl font-bold text-text-main sm:mt-3 sm:text-2xl">
             {clients.length}
           </p>
         </div>
 
-        <div className="rounded-xl border border-border bg-white p-5">
-          <p className="text-sm text-text-secondary">Matching results</p>
-          <p className="mt-3 text-2xl font-bold text-text-main">
+        <div className="min-w-0 rounded-xl border border-border bg-white p-3 sm:p-5">
+          <p className="text-xs text-text-secondary sm:text-sm">Matching results</p>
+          <p className="mt-2 text-xl font-bold text-text-main sm:mt-3 sm:text-2xl">
             {filteredClients.length}
           </p>
         </div>
       </div>
 
       <div className="rounded-xl border border-border bg-white">
-        <div className="border-b border-border p-4">
-          <div className="relative max-w-sm">
+        <div className="border-b border-border p-3 sm:p-4">
+          <div className="relative w-full sm:max-w-sm">
             <Search
               size={17}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
@@ -235,7 +236,7 @@ export default function ClientsPage() {
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search clients..."
-              className="w-full rounded-lg border border-border py-2.5 pl-9 pr-3 text-sm outline-none focus:border-primary"
+              className="min-h-10 w-full rounded-lg border border-border py-2.5 pl-9 pr-3 text-sm outline-none focus:border-primary"
             />
           </div>
         </div>
@@ -243,7 +244,7 @@ export default function ClientsPage() {
         {error && (
           <p
             role="alert"
-            className="m-4 rounded-lg bg-red-50 p-3 text-sm text-danger"
+            className="m-3 rounded-lg bg-red-50 p-3 text-sm text-danger sm:m-4"
           >
             {error}
           </p>
@@ -254,7 +255,7 @@ export default function ClientsPage() {
             Loading clients...
           </p>
         ) : filteredClients.length === 0 ? (
-          <div className="p-12 text-center">
+          <div className="p-8 text-center sm:p-12">
             <Users className="mx-auto text-text-secondary" size={30} />
             <h2 className="mt-4 font-semibold text-text-main">
               {search ? "No matching clients" : "No clients yet"}
@@ -266,63 +267,122 @@ export default function ClientsPage() {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-[#FAF8FF] text-xs text-text-secondary">
-                <tr>
-                  <th className="px-5 py-3 font-medium">Client</th>
-                  <th className="px-5 py-3 font-medium">Email</th>
-                  <th className="px-5 py-3 font-medium">Phone</th>
-                  <th className="px-5 py-3 text-right font-medium">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {filteredClients.map((client) => (
-                  <tr key={client.id} className="hover:bg-[#FAF8FF]">
-                    <td className="px-5 py-4">
+          <>
+            {/* Mobile client cards */}
+            <div className="divide-y divide-border sm:hidden">
+              {filteredClients.map((client) => (
+                <div key={client.id} className="flex items-start gap-3 p-4">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                    <Users size={18} />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      href={`/clients/${client.id}`}
+                      className="block break-words text-sm font-semibold text-text-main hover:text-primary"
+                    >
+                      {client.name}
+                    </Link>
+
+                    {client.company && (
+                      <p className="mt-0.5 break-words text-xs text-text-secondary">
+                        {client.company}
+                      </p>
+                    )}
+
+                    {client.email && (
+                      <p className="mt-2 break-all text-xs text-text-secondary">
+                        {client.email}
+                      </p>
+                    )}
+
+                    {client.phone && (
+                      <p className="mt-1 text-xs text-text-secondary">
+                        {client.phone}
+                      </p>
+                    )}
+
+                    <div className="mt-3 flex items-center gap-4">
                       <Link
                         href={`/clients/${client.id}`}
-                        className="font-semibold text-text-main hover:text-primary"
+                        className="inline-flex min-h-8 items-center gap-1 text-xs font-semibold text-primary"
                       >
-                        {client.name}
+                        View client <ArrowUpRight size={14} />
                       </Link>
-                      {client.company && (
-                        <p className="mt-1 text-xs text-text-secondary">
-                          {client.company}
-                        </p>
-                      )}
-                    </td>
-                    <td className="px-5 py-4 text-text-secondary">
-                      {client.email || "—"}
-                    </td>
-                    <td className="px-5 py-4 text-text-secondary">
-                      {client.phone || "—"}
-                    </td>
-                    <td className="px-5 py-4">
-                      <div className="flex justify-end gap-3">
+
+                      <button
+                        onClick={() => deleteClient(client.id)}
+                        aria-label={`Delete ${client.name}`}
+                        className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-text-secondary hover:text-danger"
+                      >
+                        <Trash2 size={14} />
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop table */}
+            <div className="hidden overflow-x-auto sm:block">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-[#FAF8FF] text-xs text-text-secondary">
+                  <tr>
+                    <th className="px-5 py-3 font-medium">Client</th>
+                    <th className="px-5 py-3 font-medium">Email</th>
+                    <th className="px-5 py-3 font-medium">Phone</th>
+                    <th className="px-5 py-3 text-right font-medium">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {filteredClients.map((client) => (
+                    <tr key={client.id} className="hover:bg-[#FAF8FF]">
+                      <td className="px-5 py-4">
                         <Link
                           href={`/clients/${client.id}`}
-                          aria-label={`View ${client.name}`}
-                          className="text-primary hover:opacity-70"
+                          className="font-semibold text-text-main hover:text-primary"
                         >
-                          <ArrowUpRight size={17} />
+                          {client.name}
                         </Link>
-                        <button
-                          onClick={() => deleteClient(client.id)}
-                          aria-label={`Delete ${client.name}`}
-                          className="text-text-secondary hover:text-danger"
-                        >
-                          <Trash2 size={17} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                        {client.company && (
+                          <p className="mt-1 text-xs text-text-secondary">
+                            {client.company}
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-5 py-4 text-text-secondary">
+                        {client.email || "—"}
+                      </td>
+                      <td className="px-5 py-4 text-text-secondary">
+                        {client.phone || "—"}
+                      </td>
+                      <td className="px-5 py-4">
+                        <div className="flex justify-end gap-3">
+                          <Link
+                            href={`/clients/${client.id}`}
+                            aria-label={`View ${client.name}`}
+                            className="text-primary hover:opacity-70"
+                          >
+                            <ArrowUpRight size={17} />
+                          </Link>
+                          <button
+                            onClick={() => deleteClient(client.id)}
+                            aria-label={`Delete ${client.name}`}
+                            className="text-text-secondary hover:text-danger"
+                          >
+                            <Trash2 size={17} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>

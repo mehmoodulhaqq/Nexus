@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -198,9 +199,10 @@ export default function ProposalsPage() {
   );
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
+    <div className="min-w-0 space-y-5 sm:space-y-8">
+      {/* Header */}
+      <div className="flex min-w-0 flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div className="min-w-0">
           <h1 className="font-heading text-2xl font-bold text-text-main">
             Proposals
           </h1>
@@ -212,14 +214,15 @@ export default function ProposalsPage() {
 
         <Link
           href="/proposals/new"
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover"
+          className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover sm:w-auto"
         >
           <Plus size={17} />
           Create proposal
         </Link>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* Summary cards */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         {[
           { label: "Total proposals", value: counts.total },
           { label: "Drafts", value: counts.draft },
@@ -228,19 +231,23 @@ export default function ProposalsPage() {
         ].map((item) => (
           <div
             key={item.label}
-            className="rounded-xl border border-border bg-white p-5"
+            className="min-w-0 rounded-xl border border-border bg-white p-3 sm:p-5"
           >
-            <p className="text-sm text-text-secondary">{item.label}</p>
-            <p className="mt-3 text-2xl font-bold text-text-main">
+            <p className="text-xs text-text-secondary sm:text-sm">
+              {item.label}
+            </p>
+            <p className="mt-2 text-xl font-bold text-text-main sm:mt-3 sm:text-2xl">
               {item.value}
             </p>
           </div>
         ))}
       </div>
 
-      <div className="rounded-xl border border-border bg-white">
-        <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row">
-          <div className="relative max-w-sm flex-1">
+      {/* Proposals list */}
+      <div className="min-w-0 rounded-xl border border-border bg-white">
+        {/* Search and filters */}
+        <div className="flex flex-col gap-3 border-b border-border p-3 sm:flex-row sm:p-4">
+          <div className="relative min-w-0 flex-1 sm:max-w-sm">
             <Search
               size={17}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
@@ -258,7 +265,7 @@ export default function ProposalsPage() {
             onChange={(event) =>
               setStatusFilter(event.target.value as StatusFilter)
             }
-            className="rounded-lg border border-border bg-white px-3 py-2.5 text-sm outline-none focus:border-primary"
+            className="w-full rounded-lg border border-border bg-white px-3 py-2.5 text-sm outline-none focus:border-primary sm:w-auto"
           >
             <option value="all">All statuses</option>
             <option value="draft">Draft</option>
@@ -271,18 +278,18 @@ export default function ProposalsPage() {
         {error && (
           <p
             role="alert"
-            className="m-4 rounded-lg bg-red-50 p-3 text-sm text-danger"
+            className="m-3 rounded-lg bg-red-50 p-3 text-sm text-danger sm:m-4"
           >
             {error}
           </p>
         )}
 
         {loading ? (
-          <p className="p-10 text-center text-sm text-text-secondary">
+          <p className="p-8 text-center text-sm text-text-secondary sm:p-10">
             Loading proposals...
           </p>
         ) : filteredProposals.length === 0 ? (
-          <div className="p-12 text-center">
+          <div className="p-8 text-center sm:p-12">
             <FileText
               className="mx-auto text-text-secondary"
               size={30}
@@ -309,87 +316,168 @@ export default function ProposalsPage() {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-[#FAF8FF] text-xs text-text-secondary">
-                <tr>
-                  <th className="px-5 py-3 font-medium">Proposal</th>
-                  <th className="px-5 py-3 font-medium">Client</th>
-                  <th className="px-5 py-3 font-medium">Amount</th>
-                  <th className="px-5 py-3 font-medium">Valid until</th>
-                  <th className="px-5 py-3 font-medium">Status</th>
-                  <th className="px-5 py-3 text-right font-medium">
-                    View
-                  </th>
-                </tr>
-              </thead>
+          <>
+            {/* Mobile proposal cards */}
+            <div className="divide-y divide-border md:hidden">
+              {filteredProposals.map((proposal) => {
+                const client = clientMap.get(proposal.client_id);
 
-              <tbody className="divide-y divide-border">
-                {filteredProposals.map((proposal) => {
-                  const client = clientMap.get(proposal.client_id);
-
-                  return (
-                    <tr
-                      key={proposal.id}
-                      className="hover:bg-[#FAF8FF]"
-                    >
-                      <td className="px-5 py-4">
-                        <Link
-                          href={`/proposals/${proposal.id}`}
-                          className="font-semibold text-text-main hover:text-primary"
-                        >
+                return (
+                  <Link
+                    key={proposal.id}
+                    href={`/proposals/${proposal.id}`}
+                    className="block min-w-0 p-4 transition-colors hover:bg-[#FAF8FF] active:bg-[#FAF8FF] sm:p-5"
+                  >
+                    <div className="flex min-w-0 items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <h3 className="break-words text-sm font-semibold text-text-main">
                           {proposal.title}
-                        </Link>
-                        <p className="mt-1 text-xs text-text-secondary">
+                        </h3>
+                        <p className="mt-1 break-all text-xs text-text-secondary">
                           {proposal.proposal_number}
                         </p>
-                      </td>
+                      </div>
 
-                      <td className="px-5 py-4">
-                        <p className="font-medium text-text-main">
+                      <div className="shrink-0">
+                        <StatusBadge status={proposal.status} />
+                      </div>
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-3">
+                      <div className="min-w-0">
+                        <p className="text-xs text-text-secondary">
+                          Client
+                        </p>
+                        <p className="mt-1 break-words text-sm font-medium text-text-main">
                           {client?.name || "Unknown client"}
                         </p>
                         {client?.company && (
-                          <p className="mt-1 text-xs text-text-secondary">
+                          <p className="mt-0.5 break-words text-xs text-text-secondary">
                             {client.company}
                           </p>
                         )}
-                      </td>
+                      </div>
 
-                      <td className="px-5 py-4 text-text-secondary">
-                        {proposal.pricing === null
-                          ? "Not specified"
-                          : formatCurrency(
-                              Number(proposal.pricing),
-                              proposal.currency,
-                            )}
-                      </td>
+                      <div className="min-w-0">
+                        <p className="text-xs text-text-secondary">
+                          Amount
+                        </p>
+                        <p className="mt-1 break-words text-sm font-medium text-text-main">
+                          {proposal.pricing === null
+                            ? "Not specified"
+                            : formatCurrency(
+                                Number(proposal.pricing),
+                                proposal.currency,
+                              )}
+                        </p>
+                      </div>
 
-                      <td className="px-5 py-4 text-text-secondary">
-                        {proposal.valid_until
-                          ? formatDate(proposal.valid_until)
-                          : "—"}
-                      </td>
+                      <div className="min-w-0">
+                        <p className="text-xs text-text-secondary">
+                          Valid until
+                        </p>
+                        <p className="mt-1 text-sm text-text-main">
+                          {proposal.valid_until
+                            ? formatDate(proposal.valid_until)
+                            : "—"}
+                        </p>
+                      </div>
 
-                      <td className="px-5 py-4">
-                        <StatusBadge status={proposal.status} />
-                      </td>
+                      <div className="flex items-end justify-end">
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
+                          View proposal
+                          <ArrowUpRight size={15} />
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
 
-                      <td className="px-5 py-4 text-right">
-                        <Link
-                          href={`/proposals/${proposal.id}`}
-                          aria-label={`View ${proposal.title}`}
-                          className="inline-flex text-primary hover:opacity-70"
-                        >
-                          <ArrowUpRight size={18} />
-                        </Link>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+            {/* Desktop and tablet table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-[#FAF8FF] text-xs text-text-secondary">
+                  <tr>
+                    <th className="px-5 py-3 font-medium">Proposal</th>
+                    <th className="px-5 py-3 font-medium">Client</th>
+                    <th className="px-5 py-3 font-medium">Amount</th>
+                    <th className="px-5 py-3 font-medium">Valid until</th>
+                    <th className="px-5 py-3 font-medium">Status</th>
+                    <th className="px-5 py-3 text-right font-medium">
+                      View
+                    </th>
+                  </tr>
+                </thead>
+
+                <tbody className="divide-y divide-border">
+                  {filteredProposals.map((proposal) => {
+                    const client = clientMap.get(proposal.client_id);
+
+                    return (
+                      <tr
+                        key={proposal.id}
+                        className="hover:bg-[#FAF8FF]"
+                      >
+                        <td className="px-5 py-4">
+                          <Link
+                            href={`/proposals/${proposal.id}`}
+                            className="font-semibold text-text-main hover:text-primary"
+                          >
+                            {proposal.title}
+                          </Link>
+                          <p className="mt-1 text-xs text-text-secondary">
+                            {proposal.proposal_number}
+                          </p>
+                        </td>
+
+                        <td className="px-5 py-4">
+                          <p className="font-medium text-text-main">
+                            {client?.name || "Unknown client"}
+                          </p>
+                          {client?.company && (
+                            <p className="mt-1 text-xs text-text-secondary">
+                              {client.company}
+                            </p>
+                          )}
+                        </td>
+
+                        <td className="px-5 py-4 text-text-secondary">
+                          {proposal.pricing === null
+                            ? "Not specified"
+                            : formatCurrency(
+                                Number(proposal.pricing),
+                                proposal.currency,
+                              )}
+                        </td>
+
+                        <td className="px-5 py-4 text-text-secondary">
+                          {proposal.valid_until
+                            ? formatDate(proposal.valid_until)
+                            : "—"}
+                        </td>
+
+                        <td className="px-5 py-4">
+                          <StatusBadge status={proposal.status} />
+                        </td>
+
+                        <td className="px-5 py-4 text-right">
+                          <Link
+                            href={`/proposals/${proposal.id}`}
+                            aria-label={`View ${proposal.title}`}
+                            className="inline-flex text-primary hover:opacity-70"
+                          >
+                            <ArrowUpRight size={18} />
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 

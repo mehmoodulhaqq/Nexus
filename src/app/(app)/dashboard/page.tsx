@@ -344,32 +344,32 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="page-container space-y-7">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="font-heading text-2xl font-bold text-text-main">
+    <div className="page-container space-y-5 sm:space-y-7">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center sm:gap-4">
+        <div className="min-w-0">
+          <h1 className="font-heading text-xl font-bold leading-tight text-text-main sm:text-2xl">
             Good to see you{businessName ? ` at ${businessName}` : ""}
           </h1>
-          <p className="mt-1 text-sm text-text-secondary">
+          <p className="mt-1 text-xs text-text-secondary sm:text-sm">
             Here&apos;s an overview of your freelance business.
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           <Link
             href="/projects/new"
-            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover"
+            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-2.5 py-2.5 text-xs font-semibold text-white hover:bg-primary-hover sm:gap-2 sm:px-4 sm:text-sm"
           >
-            <Plus size={16} />
-            New project
+            <Plus size={16} className="shrink-0" />
+            <span>New project</span>
           </Link>
 
           <Link
             href="/invoices/new"
-            className="inline-flex items-center gap-2 rounded-lg border border-border bg-white px-4 py-2.5 text-sm font-medium text-text-main hover:bg-surface-subtle"
+            className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-white px-2.5 py-2.5 text-xs font-medium text-text-main hover:bg-surface-subtle sm:gap-2 sm:px-4 sm:text-sm"
           >
-            <ReceiptText size={16} />
-            New invoice
+            <ReceiptText size={16} className="shrink-0" />
+            <span>New invoice</span>
           </Link>
         </div>
       </div>
@@ -377,13 +377,13 @@ export default function DashboardPage() {
       {error && (
         <p
           role="alert"
-          className="rounded-lg bg-red-50 p-4 text-sm text-danger"
+          className="rounded-lg bg-red-50 p-3 text-sm text-danger sm:p-4"
         >
           {error}
         </p>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
         <Metric
           title="Outstanding"
           value={formatCurrency(summary.outstanding, currency)}
@@ -411,19 +411,19 @@ export default function DashboardPage() {
       </div>
 
       {summary.overdueInvoices.length > 0 && (
-        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
+        <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3 sm:gap-3 sm:p-4">
           <CircleAlert className="mt-0.5 shrink-0 text-danger" size={19} />
-          <div>
-            <p className="font-semibold text-danger">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-danger sm:text-base">
               {summary.overdueInvoices.length} overdue invoice
               {summary.overdueInvoices.length === 1 ? "" : "s"}
             </p>
-            <p className="mt-1 text-sm text-red-700">
+            <p className="mt-1 text-xs text-red-700 sm:text-sm">
               Review outstanding payments and follow up with your clients.
             </p>
             <Link
               href="/invoices"
-              className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-danger hover:underline"
+              className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-danger hover:underline sm:text-sm"
             >
               View invoices <ArrowRight size={14} />
             </Link>
@@ -431,18 +431,20 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
-        <section className="rounded-xl border border-border bg-white">
-          <div className="flex items-center justify-between border-b border-border p-5">
-            <div>
-              <h2 className="font-semibold text-text-main">Recent projects</h2>
-              <p className="mt-1 text-xs text-text-secondary">
+      <div className="grid min-w-0 gap-4 xl:grid-cols-[1.5fr_1fr] xl:gap-6">
+        <section className="min-w-0 overflow-hidden rounded-xl border border-border bg-white">
+          <div className="flex items-center justify-between gap-2 border-b border-border p-3.5 sm:p-5">
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-text-main sm:text-base">
+                Recent projects
+              </h2>
+              <p className="mt-1 text-[11px] text-text-secondary sm:text-xs">
                 Your latest project activity
               </p>
             </div>
             <Link
               href="/projects"
-              className="text-xs font-semibold text-primary hover:underline"
+              className="shrink-0 text-xs font-semibold text-primary hover:underline"
             >
               View all
             </Link>
@@ -461,23 +463,25 @@ export default function DashboardPage() {
                 <Link
                   key={project.id}
                   href={`/projects/${project.id}`}
-                  className="block p-5 transition hover:bg-surface-subtle"
+                  className="block p-3.5 transition hover:bg-surface-subtle sm:p-5"
                 >
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start justify-between gap-2 sm:gap-3">
                     <div className="min-w-0">
-                      <p className="truncate font-medium text-text-main">
+                      <p className="truncate text-sm font-medium text-text-main">
                         {project.title}
                       </p>
-                      <p className="mt-1 text-xs text-text-secondary">
+                      <p className="mt-1 text-[11px] text-text-secondary sm:text-xs">
                         {project.deadline
                           ? `Deadline: ${formatDate(project.deadline)}`
                           : "No deadline set"}
                       </p>
                     </div>
-                    <StatusBadge status={project.status} />
+                    <div className="shrink-0">
+                      <StatusBadge status={project.status} />
+                    </div>
                   </div>
 
-                  <div className="mt-4 flex items-center gap-3">
+                  <div className="mt-3 flex items-center gap-3 sm:mt-4">
                     <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-subtle">
                       <div
                         className="h-full rounded-full bg-primary"
@@ -499,17 +503,19 @@ export default function DashboardPage() {
           )}
         </section>
 
-        <section className="rounded-xl border border-border bg-white">
-          <div className="flex items-center justify-between border-b border-border p-5">
-            <div>
-              <h2 className="font-semibold text-text-main">Recent invoices</h2>
-              <p className="mt-1 text-xs text-text-secondary">
+        <section className="min-w-0 overflow-hidden rounded-xl border border-border bg-white">
+          <div className="flex items-center justify-between gap-2 border-b border-border p-3.5 sm:p-5">
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-text-main sm:text-base">
+                Recent invoices
+              </h2>
+              <p className="mt-1 text-[11px] text-text-secondary sm:text-xs">
                 Latest billing activity
               </p>
             </div>
             <Link
               href="/invoices"
-              className="text-xs font-semibold text-primary hover:underline"
+              className="shrink-0 text-xs font-semibold text-primary hover:underline"
             >
               View all
             </Link>
@@ -528,18 +534,18 @@ export default function DashboardPage() {
                 <Link
                   key={invoice.id}
                   href={`/invoices/${invoice.id}`}
-                  className="flex items-center justify-between gap-3 p-4 hover:bg-surface-subtle"
+                  className="flex min-w-0 items-center justify-between gap-2 p-3 sm:gap-3 sm:p-4"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-text-main">
+                    <p className="truncate text-xs font-medium text-text-main sm:text-sm">
                       {invoice.invoice_number}
                     </p>
-                    <p className="mt-1 truncate text-xs text-text-secondary">
+                    <p className="mt-1 truncate text-[11px] text-text-secondary sm:text-xs">
                       {getClientName(invoice)}
                     </p>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className="text-sm font-semibold text-text-main">
+                    <p className="text-xs font-semibold text-text-main sm:text-sm">
                       {formatCurrency(Number(invoice.total), invoice.currency)}
                     </p>
                     <div className="mt-1">
@@ -553,17 +559,19 @@ export default function DashboardPage() {
         </section>
       </div>
 
-      <section className="rounded-xl border border-border bg-white">
-        <div className="flex items-center justify-between border-b border-border p-5">
+      <section className="min-w-0 overflow-hidden rounded-xl border border-border bg-white">
+        <div className="flex items-center justify-between gap-2 border-b border-border p-3.5 sm:p-5">
           <div>
-            <h2 className="font-semibold text-text-main">Recent proposals</h2>
-            <p className="mt-1 text-xs text-text-secondary">
+            <h2 className="text-sm font-semibold text-text-main sm:text-base">
+              Recent proposals
+            </h2>
+            <p className="mt-1 text-[11px] text-text-secondary sm:text-xs">
               Keep track of potential work
             </p>
           </div>
           <Link
             href="/proposals"
-            className="text-xs font-semibold text-primary hover:underline"
+            className="shrink-0 text-xs font-semibold text-primary hover:underline"
           >
             View all
           </Link>
@@ -577,24 +585,24 @@ export default function DashboardPage() {
             action="Create proposal"
           />
         ) : (
-          <div className="grid gap-3 p-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-2.5 p-3 sm:gap-3 sm:p-5 lg:grid-cols-3">
             {proposals.map((proposal) => (
               <Link
                 key={proposal.id}
                 href={`/proposals/${proposal.id}`}
-                className="rounded-lg border border-border p-4 hover:border-primary"
+                className="min-w-0 rounded-lg border border-border p-3 transition hover:border-primary sm:p-4"
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
                   <FileText size={17} className="shrink-0 text-primary" />
                   <StatusBadge status={proposal.status} />
                 </div>
-                <p className="mt-3 truncate text-sm font-semibold text-text-main">
+                <p className="mt-3 truncate text-xs font-semibold text-text-main sm:text-sm">
                   {proposal.title}
                 </p>
-                <p className="mt-1 text-xs text-text-secondary">
+                <p className="mt-1 truncate text-[11px] text-text-secondary sm:text-xs">
                   {proposal.proposal_number}
                 </p>
-                <p className="mt-3 text-sm font-medium text-text-main">
+                <p className="mt-3 break-words text-xs font-medium text-text-main sm:text-sm">
                   {proposal.pricing === null
                     ? "Price not set"
                     : formatCurrency(
@@ -608,15 +616,17 @@ export default function DashboardPage() {
         )}
       </section>
 
-      <section className="rounded-xl border border-border bg-white">
-        <div className="border-b border-border p-5">
-          <h2 className="font-semibold text-text-main">Recent activity</h2>
-          <p className="mt-1 text-xs text-text-secondary">
+      <section className="min-w-0 overflow-hidden rounded-xl border border-border bg-white">
+        <div className="border-b border-border p-3.5 sm:p-5">
+          <h2 className="text-sm font-semibold text-text-main sm:text-base">
+            Recent activity
+          </h2>
+          <p className="mt-1 text-[11px] text-text-secondary sm:text-xs">
             Changes across your workspace
           </p>
         </div>
         {activities.length === 0 ? (
-          <p className="p-5 text-sm text-text-secondary">
+          <p className="p-4 text-sm text-text-secondary sm:p-5">
             Your workspace updates will appear here.
           </p>
         ) : (
@@ -624,18 +634,18 @@ export default function DashboardPage() {
             {activities.map((activity) => {
               const href = getActivityHref(activity);
               const content = (
-                <div className="flex items-start justify-between gap-4 p-4">
-                  <div>
-                    <p className="text-sm font-medium text-text-main">
+                <div className="flex min-w-0 flex-col gap-1.5 p-3.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4 sm:p-4">
+                  <div className="min-w-0">
+                    <p className="break-words text-xs font-medium text-text-main sm:text-sm">
                       {activity.description}
                     </p>
-                    <p className="mt-1 text-xs capitalize text-text-secondary">
+                    <p className="mt-1 text-[11px] capitalize text-text-secondary sm:text-xs">
                       {activity.entity_type.replaceAll("_", " ")} ·{" "}
                       {activity.action.replaceAll("_", " ")}
                     </p>
                   </div>
                   <time
-                    className="shrink-0 text-xs text-text-secondary"
+                    className="shrink-0 text-[11px] text-text-secondary sm:text-xs"
                     dateTime={activity.created_at}
                   >
                     {formatDate(activity.created_at)}
@@ -659,7 +669,7 @@ export default function DashboardPage() {
         )}
       </section>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
         <QuickLink
           href="/clients/new"
           icon={<Users size={19} />}
@@ -707,15 +717,21 @@ function Metric({
   icon: ReactNode;
 }) {
   return (
-    <div className="rounded-xl border border-border bg-white p-5">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-text-secondary">{title}</p>
-        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-soft text-primary">
+    <div className="min-w-0 rounded-xl border border-border bg-white p-3 sm:p-5">
+      <div className="flex items-center justify-between gap-1">
+        <p className="min-w-0 text-xs leading-tight text-text-secondary sm:text-sm">
+          {title}
+        </p>
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary sm:h-9 sm:w-9">
           {icon}
         </span>
       </div>
-      <p className="mt-3 text-2xl font-bold text-text-main">{value}</p>
-      <p className="mt-1 text-xs text-text-secondary">{description}</p>
+      <p className="mt-2 break-words text-lg font-bold leading-tight text-text-main sm:mt-3 sm:text-2xl">
+        {value}
+      </p>
+      <p className="mt-1 text-[10px] leading-snug text-text-secondary sm:text-xs">
+        {description}
+      </p>
     </div>
   );
 }
@@ -732,12 +748,12 @@ function EmptyMessage({
   action: string;
 }) {
   return (
-    <div className="p-8 text-center">
-      <p className="font-medium text-text-main">{title}</p>
-      <p className="mt-1 text-sm text-text-secondary">{text}</p>
+    <div className="p-5 text-center sm:p-8">
+      <p className="text-sm font-medium text-text-main">{title}</p>
+      <p className="mt-1 text-xs text-text-secondary sm:text-sm">{text}</p>
       <Link
         href={href}
-        className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"
+        className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline sm:text-sm"
       >
         {action} <ArrowRight size={14} />
       </Link>
@@ -759,16 +775,20 @@ function QuickLink({
   return (
     <Link
       href={href}
-      className="flex items-center gap-4 rounded-xl border border-border bg-white p-5 hover:border-primary"
+      className="flex min-w-0 items-center gap-2 rounded-xl border border-border bg-white p-3 hover:border-primary sm:gap-4 sm:p-5"
     >
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary sm:h-10 sm:w-10">
         {icon}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block font-semibold text-text-main">{title}</span>
-        <span className="mt-1 block text-xs text-text-secondary">{text}</span>
+        <span className="block truncate text-xs font-semibold text-text-main sm:text-sm">
+          {title}
+        </span>
+        <span className="mt-1 block text-[10px] leading-snug text-text-secondary sm:text-xs">
+          {text}
+        </span>
       </span>
-      <ArrowRight size={17} className="shrink-0 text-text-secondary" />
+      <ArrowRight size={15} className="shrink-0 text-text-secondary sm:size-[17px]" />
     </Link>
   );
 }

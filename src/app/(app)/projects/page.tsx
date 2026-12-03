@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -134,9 +135,9 @@ export default function ProjectsPage() {
     value.replace("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 
   return (
-    <div className="space-y-8">
+    <div className="min-w-0 space-y-5 sm:space-y-8">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
+        <div className="min-w-0">
           <h1 className="font-heading text-2xl font-bold text-text-main">
             Projects
           </h1>
@@ -147,14 +148,14 @@ export default function ProjectsPage() {
 
         <Link
           href="/projects/new"
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover sm:w-auto"
         >
           <Plus size={17} />
           New project
         </Link>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
         {[
           { label: "Total projects", value: projects.length },
           {
@@ -168,19 +169,21 @@ export default function ProjectsPage() {
         ].map((item) => (
           <div
             key={item.label}
-            className="rounded-xl border border-border bg-white p-5"
+            className="min-w-0 rounded-xl border border-border bg-white p-3 sm:p-5"
           >
-            <p className="text-sm text-text-secondary">{item.label}</p>
-            <p className="mt-3 text-2xl font-bold text-text-main">
+            <p className="text-xs text-text-secondary sm:text-sm">
+              {item.label}
+            </p>
+            <p className="mt-2 text-xl font-bold text-text-main sm:mt-3 sm:text-2xl">
               {item.value}
             </p>
           </div>
         ))}
       </div>
 
-      <div className="rounded-xl border border-border bg-white">
-        <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row">
-          <div className="relative flex-1">
+      <div className="min-w-0 rounded-xl border border-border bg-white">
+        <div className="flex flex-col gap-3 border-b border-border p-3 sm:flex-row sm:p-4">
+          <div className="relative min-w-0 flex-1">
             <Search
               size={17}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
@@ -196,7 +199,7 @@ export default function ProjectsPage() {
           <select
             value={status}
             onChange={(event) => setStatus(event.target.value)}
-            className="rounded-lg border border-border bg-white px-3 py-2.5 text-sm outline-none focus:border-primary"
+            className="w-full rounded-lg border border-border bg-white px-3 py-2.5 text-sm outline-none focus:border-primary sm:w-auto"
           >
             <option value="all">All statuses</option>
             <option value="active">Active</option>
@@ -220,7 +223,7 @@ export default function ProjectsPage() {
             Loading projects...
           </p>
         ) : filteredProjects.length === 0 ? (
-          <div className="p-12 text-center">
+          <div className="p-8 text-center sm:p-12">
             <FolderKanban
               size={30}
               className="mx-auto text-text-secondary"
@@ -238,14 +241,14 @@ export default function ProjectsPage() {
               <Link
                 key={project.id}
                 href={`/projects/${project.id}`}
-                className="block p-5 transition hover:bg-[#FAF8FF]"
+                className="block min-w-0 p-3 transition hover:bg-[#FAF8FF] sm:p-5"
               >
-                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                <div className="flex min-w-0 flex-col justify-between gap-3 sm:flex-row sm:items-center sm:gap-4">
                   <div className="min-w-0">
-                    <h2 className="font-semibold text-text-main">
+                    <h2 className="break-words font-semibold text-text-main">
                       {project.title}
                     </h2>
-                    <p className="mt-1 text-sm text-text-secondary">
+                    <p className="mt-1 break-words text-xs text-text-secondary sm:text-sm">
                       {project.clients?.name ?? "No client assigned"}
                       {project.deadline
                         ? ` · Due ${new Date(
@@ -255,8 +258,8 @@ export default function ProjectsPage() {
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-5">
-                    <div className="min-w-28 flex-1 sm:w-36">
+                  <div className="flex min-w-0 items-center justify-between gap-3 sm:gap-5">
+                    <div className="min-w-0 flex-1 sm:w-36 sm:flex-none">
                       <div className="mb-1 flex justify-between text-xs text-text-secondary">
                         <span>Progress</span>
                         <span>{project.progress}%</span>
@@ -274,7 +277,7 @@ export default function ProjectsPage() {
                       </div>
                     </div>
 
-                    <span className="whitespace-nowrap rounded-full bg-[#F0ECFF] px-3 py-1 text-xs font-medium capitalize text-primary">
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-[#F0ECFF] px-3 py-1 text-xs font-medium capitalize text-primary">
                       {statusLabel(project.status)}
                     </span>
                   </div>

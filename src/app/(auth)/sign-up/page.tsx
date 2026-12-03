@@ -37,11 +37,8 @@ export default function SignUpPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const [canResend, setCanResend] = useState(false);
-  const [resending, setResending] = useState(false);
   const [migrateWorkspace, setMigrateWorkspace] = useState(false);
 
   const emailRedirectTo = () =>
@@ -51,8 +48,6 @@ export default function SignUpPage() {
     event.preventDefault();
 
     setError("");
-    setMessage("");
-    setCanResend(false);
     setLoading(true);
 
     try {
@@ -82,10 +77,10 @@ export default function SignUpPage() {
         return;
       }
 
-      setCanResend(true);
-      setMessage(migrateWorkspace
-        ? "Your account has been created. Confirm your email, then review and confirm the workspace transfer."
-        : "Your account has been created. Confirm your email to finish setting up your account. Your guest workspace remains in this browser.");
+      const verificationUrl = new URL("/verify-email", window.location.origin);
+      verificationUrl.searchParams.set("email", email.trim());
+      if (migrateWorkspace) verificationUrl.searchParams.set("migrate", "1");
+      router.push(`${verificationUrl.pathname}${verificationUrl.search}`);
     } catch (err) {
       setError(
         err instanceof Error
@@ -99,7 +94,6 @@ export default function SignUpPage() {
 
   async function handleGoogleSignUp() {
     setError("");
-    setMessage("");
     setGoogleLoading(true);
 
     try {
@@ -125,38 +119,6 @@ export default function SignUpPage() {
           : "Could not connect to Google.",
       );
       setGoogleLoading(false);
-    }
-  }
-
-  async function handleResend() {
-    setError("");
-    setMessage("");
-    setResending(true);
-
-    try {
-      const supabase = createClient();
-
-      const { error: resendError } = await supabase.auth.resend({
-        type: "signup",
-        email: email.trim(),
-        options: {
-          emailRedirectTo: emailRedirectTo(),
-        },
-      });
-
-      if (resendError) throw resendError;
-
-      setMessage(
-        "A new verification email has been requested. Please check your inbox.",
-      );
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Could not resend the verification email.",
-      );
-    } finally {
-      setResending(false);
     }
   }
 
@@ -278,36 +240,14 @@ export default function SignUpPage() {
             </p>
           )}
 
-          {message && (
-            <p
-              role="status"
-              className="rounded-lg bg-green-50 p-3 text-sm text-success"
-            >
-              {message}
-            </p>
-          )}
-
-          {!canResend && (
-            <button
-              type="submit"
-              disabled={busy}
-              className="w-full rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-white transition hover:bg-primary-hover disabled:opacity-60"
-            >
-              {loading ? "Creating account..." : "Create account"}
-            </button>
-          )}
-        </form>
-
-        {canResend && (
           <button
-            type="button"
-            onClick={handleResend}
-            disabled={resending}
-            className="mt-4 w-full rounded-lg border border-primary px-4 py-3 text-sm font-semibold text-primary hover:bg-primary-soft disabled:opacity-60"
+            type="submit"
+            disabled={busy}
+            className="w-full rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-white transition hover:bg-primary-hover disabled:opacity-60"
           >
-            {resending ? "Sending..." : "Resend verification email"}
+            {loading ? "Creating account..." : "Create account"}
           </button>
-        )}
+        </form>
 
         <p className="mt-6 text-center text-sm text-text-secondary">
           Already have an account?{" "}

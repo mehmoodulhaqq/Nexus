@@ -99,6 +99,7 @@ export default function SignInPage() {
   }
 
   const busy = loading || googleLoading;
+  const needsEmailVerification = /email not confirmed|email_not_confirmed/i.test(error);
 
   return (
     <main className="flex min-h-screen items-center justify-center px-5 py-12">
@@ -190,10 +191,16 @@ export default function SignInPage() {
               {error}
               <p className="mt-2">
                 <Link
-                  href="/sign-up"
+                  href={
+                    needsEmailVerification
+                      ? `/verify-email?email=${encodeURIComponent(email.trim())}`
+                      : "/sign-up"
+                  }
                   className="font-semibold underline"
                 >
-                  Create an account instead
+                  {needsEmailVerification
+                    ? "Verify your email address"
+                    : "Create an account instead"}
                 </Link>
               </p>
             </div>

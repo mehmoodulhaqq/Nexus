@@ -310,9 +310,9 @@ export default function InvoicesPage() {
   const defaultCurrency = invoices[0]?.currency ?? "USD";
 
   return (
-    <div className="space-y-7">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
+    <div className="space-y-6 sm:space-y-7">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center sm:gap-4">
+        <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight text-[#242235]">
             Invoices
           </h1>
@@ -323,14 +323,14 @@ export default function InvoicesPage() {
 
         <Link
           href="/invoices/new"
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-medium text-white transition-colors hover:bg-primary-hover"
+          className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-medium text-white transition-colors hover:bg-primary-hover sm:w-auto"
         >
           <Plus size={17} />
           Create invoice
         </Link>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <SummaryCard
           label="Total invoiced"
           value={formatMoney(summary.total, defaultCurrency)}
@@ -358,7 +358,7 @@ export default function InvoicesPage() {
       </div>
 
       <div className="rounded-2xl border border-[#EAE8F1] bg-white">
-        <div className="flex flex-col gap-4 border-b border-[#EAE8F1] p-5">
+        <div className="flex flex-col gap-3 border-b border-[#EAE8F1] p-3 sm:gap-4 sm:p-5">
           <div className="relative w-full sm:max-w-sm">
             <Search
               size={17}
@@ -372,12 +372,12 @@ export default function InvoicesPage() {
             />
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
             {filters.map((filter) => (
               <button
                 key={filter.value}
                 onClick={() => setActiveFilter(filter.value)}
-                className={`rounded-lg px-3 py-2 text-xs font-medium transition ${
+                className={`min-h-9 shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition ${
                   activeFilter === filter.value
                     ? "bg-[#F0ECFF] text-[#6F5FE2]"
                     : "text-[#777487] hover:bg-[#F7F5FC]"
@@ -390,7 +390,7 @@ export default function InvoicesPage() {
         </div>
 
         {error && (
-          <div className="m-5 rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">
+          <div className="m-3 rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-700 sm:m-5 sm:p-4">
             {error}
           </div>
         )}
@@ -428,95 +428,155 @@ export default function InvoicesPage() {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left">
-              <thead>
-                <tr className="border-b border-[#EAE8F1] bg-[#FAF8FF] text-xs text-[#777487]">
-                  <th className="px-5 py-3 font-medium">Invoice</th>
-                  <th className="px-5 py-3 font-medium">Client</th>
-                  <th className="px-5 py-3 font-medium">Issue date</th>
-                  <th className="px-5 py-3 font-medium">Due date</th>
-                  <th className="px-5 py-3 font-medium">Amount</th>
-                  <th className="px-5 py-3 font-medium">Status</th>
-                  <th className="px-5 py-3 font-medium"></th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {filteredInvoices.map((invoice) => (
-                  <tr
-                    key={invoice.id}
-                    className="border-b border-[#F0EEF5] last:border-0 hover:bg-[#FCFBFE]"
-                  >
-                    <td className="px-5 py-4">
-                      <Link
-                        href={`/invoices/${invoice.id}`}
-                        className="text-sm font-semibold text-[#4F46A5] hover:underline"
-                      >
+          <>
+            {/* Mobile invoice cards */}
+            <div className="divide-y divide-[#F0EEF5] sm:hidden">
+              {filteredInvoices.map((invoice) => (
+                <Link
+                  key={invoice.id}
+                  href={`/invoices/${invoice.id}`}
+                  className="block space-y-3 p-4 transition hover:bg-[#FCFBFE]"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="break-words text-sm font-semibold text-[#4F46A5]">
                         {invoice.invoice_number}
-                      </Link>
-                    </td>
+                      </p>
+                      <p className="mt-1 break-words text-xs text-[#777487]">
+                        {invoice.client_name}
+                      </p>
+                    </div>
 
-                    <td className="px-5 py-4 text-sm text-[#242235]">
-                      {invoice.client_name}
-                    </td>
+                    <span
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[10px] font-medium ${getStatusStyles(invoice)}`}
+                    >
+                      {invoice.is_overdue && <CircleAlert size={11} />}
+                      {getInvoiceStatus(invoice)}
+                    </span>
+                  </div>
 
-                    <td className="px-5 py-4 text-sm text-[#777487]">
-                      {formatDate(invoice.issue_date)}
-                    </td>
+                  <div className="grid grid-cols-2 gap-3 border-t border-[#F0EEF5] pt-3">
+                    <div className="min-w-0">
+                      <p className="text-[11px] text-[#9996A8]">Amount</p>
+                      <p className="mt-1 break-words text-sm font-semibold text-[#242235]">
+                        {formatMoney(invoice.total, invoice.currency)}
+                      </p>
+                      {invoice.balance > 0 && (
+                        <p className="mt-0.5 break-words text-xs text-[#9996A8]">
+                          {formatMoney(invoice.balance, invoice.currency)} due
+                        </p>
+                      )}
+                    </div>
 
-                    <td className="px-5 py-4 text-sm">
-                      <span
-                        className={
-                          invoice.is_overdue
-                            ? "font-medium text-red-600"
-                            : "text-[#777487]"
-                        }
+                    <div className="min-w-0 text-right">
+                      <p className="text-[11px] text-[#9996A8]">Due date</p>
+                      <p
+                        className={`mt-1 text-sm font-medium ${
+                          invoice.is_overdue ? "text-red-600" : "text-[#777487]"
+                        }`}
                       >
                         {formatDate(invoice.due_date)}
-                      </span>
-                    </td>
+                      </p>
+                      <p className="mt-0.5 text-xs text-[#9996A8]">
+                        Issued {formatDate(invoice.issue_date)}
+                      </p>
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
 
-                    <td className="px-5 py-4">
-                      <div className="text-sm font-medium text-[#242235]">
-                        {formatMoney(invoice.total, invoice.currency)}
-                      </div>
-                      {invoice.balance > 0 && (
-                        <div className="mt-0.5 text-xs text-[#9996A8]">
-                          {formatMoney(invoice.balance, invoice.currency)} due
-                        </div>
-                      )}
-                    </td>
-
-                    <td className="px-5 py-4">
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${getStatusStyles(
-                          invoice,
-                        )}`}
-                      >
-                        {invoice.is_overdue && <CircleAlert size={12} />}
-                        {getInvoiceStatus(invoice)}
-                      </span>
-                    </td>
-
-                    <td className="px-5 py-4 text-right">
-                      <Link
-                        href={`/invoices/${invoice.id}`}
-                        aria-label={`Open invoice ${invoice.invoice_number}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#9996A8] transition hover:bg-[#F0ECFF] hover:text-[#8875ED]"
-                      >
-                        <ArrowUpRight size={17} />
-                      </Link>
-                    </td>
+            {/* Desktop table */}
+            <div className="hidden overflow-x-auto sm:block">
+              <table className="w-full min-w-[760px] text-left">
+                <thead>
+                  <tr className="border-b border-[#EAE8F1] bg-[#FAF8FF] text-xs text-[#777487]">
+                    <th className="px-5 py-3 font-medium">Invoice</th>
+                    <th className="px-5 py-3 font-medium">Client</th>
+                    <th className="px-5 py-3 font-medium">Issue date</th>
+                    <th className="px-5 py-3 font-medium">Due date</th>
+                    <th className="px-5 py-3 font-medium">Amount</th>
+                    <th className="px-5 py-3 font-medium">Status</th>
+                    <th className="px-5 py-3 font-medium"></th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+
+                <tbody>
+                  {filteredInvoices.map((invoice) => (
+                    <tr
+                      key={invoice.id}
+                      className="border-b border-[#F0EEF5] last:border-0 hover:bg-[#FCFBFE]"
+                    >
+                      <td className="px-5 py-4">
+                        <Link
+                          href={`/invoices/${invoice.id}`}
+                          className="text-sm font-semibold text-[#4F46A5] hover:underline"
+                        >
+                          {invoice.invoice_number}
+                        </Link>
+                      </td>
+
+                      <td className="px-5 py-4 text-sm text-[#242235]">
+                        {invoice.client_name}
+                      </td>
+
+                      <td className="px-5 py-4 text-sm text-[#777487]">
+                        {formatDate(invoice.issue_date)}
+                      </td>
+
+                      <td className="px-5 py-4 text-sm">
+                        <span
+                          className={
+                            invoice.is_overdue
+                              ? "font-medium text-red-600"
+                              : "text-[#777487]"
+                          }
+                        >
+                          {formatDate(invoice.due_date)}
+                        </span>
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <div className="text-sm font-medium text-[#242235]">
+                          {formatMoney(invoice.total, invoice.currency)}
+                        </div>
+                        {invoice.balance > 0 && (
+                          <div className="mt-0.5 text-xs text-[#9996A8]">
+                            {formatMoney(invoice.balance, invoice.currency)} due
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${getStatusStyles(
+                            invoice,
+                          )}`}
+                        >
+                          {invoice.is_overdue && <CircleAlert size={12} />}
+                          {getInvoiceStatus(invoice)}
+                        </span>
+                      </td>
+
+                      <td className="px-5 py-4 text-right">
+                        <Link
+                          href={`/invoices/${invoice.id}`}
+                          aria-label={`Open invoice ${invoice.invoice_number}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#9996A8] transition hover:bg-[#F0ECFF] hover:text-[#8875ED]"
+                        >
+                          <ArrowUpRight size={17} />
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         {!loading && invoices.length > 0 && (
-          <div className="border-t border-[#EAE8F1] px-5 py-3 text-xs text-[#9996A8]">
+          <div className="border-t border-[#EAE8F1] px-3 py-3 text-xs text-[#9996A8] sm:px-5">
             Showing {filteredInvoices.length} of {invoices.length} invoices
           </div>
         )}
@@ -537,17 +597,19 @@ function SummaryCard({
   warning?: boolean;
 }) {
   return (
-    <div className="rounded-2xl border border-[#EAE8F1] bg-white p-5">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-[#777487]">{label}</p>
-        {warning && <CircleAlert size={17} className="text-red-500" />}
+    <div className="min-w-0 rounded-2xl border border-[#EAE8F1] bg-white p-3 sm:p-5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-[#777487] sm:text-sm">{label}</p>
+        {warning && <CircleAlert size={16} className="shrink-0 text-red-500 sm:size-[17px]" />}
       </div>
 
-      <p className="mt-3 text-2xl font-semibold tracking-tight text-[#242235]">
+      <p className="mt-2 break-words text-lg font-semibold tracking-tight text-[#242235] sm:mt-3 sm:text-2xl">
         {value}
       </p>
 
-      <p className="mt-1 text-xs text-[#9996A8]">{description}</p>
+      <p className="mt-1 text-[11px] text-[#9996A8] sm:text-xs">
+        {description}
+      </p>
     </div>
   );
 }

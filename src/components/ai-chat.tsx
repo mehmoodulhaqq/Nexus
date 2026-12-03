@@ -39,6 +39,8 @@ import {
 } from "@/lib/guest/database";
 
 import { Button, Textarea } from "@/components/shared-ui";
+import { AIActionCard, AIActionResultCard } from "@/components/ai/action-card";
+import type { PendingAIAction } from "@/lib/ai/tools";
 
 type AITool =
   | "proposal_writer"
@@ -55,7 +57,7 @@ const AI_TOOLS: {
   {
     value: "general_chat",
     label: "General assistant",
-    description: "Ask anything about your freelance business.",
+    description: "Search your workspace and prepare actions for your review.",
   },
   {
     value: "proposal_writer",
@@ -81,9 +83,9 @@ const AI_TOOLS: {
 
 const STARTER_PROMPTS: Record<AITool, string[]> = {
   general_chat: [
-    "Help me organize my freelance business.",
-    "How can I improve my client communication?",
-    "Suggest ways to manage multiple projects.",
+    "Summarize my business workspace.",
+    "Find a client in my workspace.",
+    "Create a draft project for a client.",
   ],
   proposal_writer: [
     "Write a proposal for a website development project.",
@@ -191,6 +193,9 @@ export default function AIChat() {
 
   const [error, setError] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingAIAction | null>(null);
+  const [actionResult, setActionResult] = useState<{ message: string; url: string } | null>(null);
+  const [savingAction, setSavingAction] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -233,6 +238,8 @@ export default function AIChat() {
     setMessages([]);
     setInput("");
     setError("");
+    setPendingAction(null);
+    setActionResult(null);
     textareaRef.current?.focus();
   }
 
@@ -243,6 +250,8 @@ export default function AIChat() {
     setTool(conversation.tool as AITool);
     setMessages([]);
     setError("");
+    setPendingAction(null);
+    setActionResult(null);
     setLoadingMessages(true);
 
     try {
@@ -362,6 +371,8 @@ export default function AIChat() {
 
       if (!isGuest) {
         setActiveConversationId(result.conversation_id);
+        setPendingAction(result.pending_action ?? null);
+        setActionResult(null);
       }
 
       const assistantMessage: ConversationMessage = {
@@ -414,6 +425,34 @@ export default function AIChat() {
     } finally {
       setSending(false);
       textareaRef.current?.focus();
+    }
+  }
+
+  async function confirmAction(action: PendingAIAction) {
+    if (isGuest || savingAction) return;
+    setError("");
+    setSavingAction(true);
+    try {
+      const response = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "execute",
+          pending_action: action,
+          message: `Confirm ${action.name}`,
+          tool,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || "Could not save this action.");
+      }
+      setPendingAction(null);
+      setActionResult(result.result);
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Could not save this action.");
+    } finally {
+      setSavingAction(false);
     }
   }
 
@@ -694,6 +733,17 @@ export default function AIChat() {
                   </div>
                 </div>
               )}
+
+              {pendingAction && (
+                <AIActionCard
+                  key={`${pendingAction.name}-${JSON.stringify(pendingAction.args)}`}
+                  action={pendingAction}
+                  onConfirm={(action) => void confirmAction(action)}
+                  onCancel={() => setPendingAction(null)}
+                  saving={savingAction}
+                />
+              )}
+              {actionResult && <AIActionResultCard result={actionResult} />}
 
               <div ref={bottomRef} />
             </div>
