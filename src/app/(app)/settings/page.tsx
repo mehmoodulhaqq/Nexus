@@ -835,6 +835,7 @@ export default function SettingsPage() {
           <Button
             type="button"
             variant="danger"
+            className="!bg-gradient-to-r !from-red-500 !to-rose-600 !text-white shadow-md shadow-red-200/70 transition hover:!from-red-600 hover:!to-rose-700 hover:shadow-lg hover:shadow-red-200"
             loading={signingOut}
             onClick={handleSignOut}
             leftIcon={<LogOut size={16} />}

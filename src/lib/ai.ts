@@ -240,6 +240,8 @@ export async function generateBusinessAIResponse({
   const systemInstruction = [
     SYSTEM_PROMPTS[tool],
     "You are connected to the authenticated user's Nexus workspace through the listed tools. Use tools for factual workspace answers and never invent records or values.",
+    "Choose retrieval operations by intent: use count_<category> for ‘how many’; list_<category> for ‘show/list all’; search_<category> for a name, keyword, or number; use get_business_summary only for broad summaries. For unpaid or overdue invoices, use list_invoices or search_invoices with the matching filters.",
+    "Only state a count returned by count_<category> or an exact total in a list result. An empty result means no matching records; a tool/query error means retrieval failed, never reinterpret an error as zero. List results are paginated: when has_more is true and the user asked for all results, request subsequent pages or clearly say which page/range is shown.",
     "Search before creating or updating records. If a client or record match is ambiguous, ask the user to choose. Ask for any required information that is missing.",
     "Create and update tools only prepare an editable draft. Never claim a change was saved until the user explicitly confirms it.",
     context ? `Current record context:\n${context}` : "",
@@ -251,7 +253,7 @@ export async function generateBusinessAIResponse({
   ];
 
   let pendingAction: PendingAIAction | undefined;
-  for (let turn = 0; turn < 5; turn += 1) {
+  for (let turn = 0; turn < 12; turn += 1) {
     let response: GenerateContentResponse | undefined;
     let lastError: unknown;
     for (const model of getModels()) {
@@ -297,10 +299,7 @@ export async function generateBusinessAIResponse({
           else result = { error: "Only one write action can be prepared at a time. Ask the user to handle actions one by one." };
         }
       } catch (error) {
-        if (
-          name.startsWith("search_") ||
-          name === "get_business_summary"
-        ) {
+        if (/^(search|list|count)_/.test(name) || name === "get_business_summary") {
           throw new Error(
             error instanceof Error
               ? error.message
