@@ -251,6 +251,7 @@ export default function AIChat() {
     string | null
   >(null);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
+  const mobileHistoryRef = useRef<HTMLDivElement>(null);
 
   const [tool, setTool] = useState<AITool>("general_chat");
   const [input, setInput] = useState("");
@@ -268,6 +269,19 @@ export default function AIChat() {
   const [savingAction, setSavingAction] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!mobileHistoryOpen) return;
+
+    function closeOnOutsideClick(event: PointerEvent) {
+      if (!mobileHistoryRef.current?.contains(event.target as Node)) {
+        setMobileHistoryOpen(false);
+      }
+    }
+
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
+  }, [mobileHistoryOpen]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const sendLockRef = useRef(false);
 
@@ -827,7 +841,7 @@ export default function AIChat() {
             </div>
           </div>
 
-          <div className="relative flex items-center gap-2">
+          <div ref={mobileHistoryRef} className="relative flex items-center gap-2">
             <button
               type="button"
               onClick={() => setMobileHistoryOpen((open) => !open)}
