@@ -66,7 +66,6 @@ interface AppShellProps {
 
 export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
-  const isAIPage = pathname === "/ai";
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [identity, setIdentity] = useState({ name: "Guest workspace", initial: "G" });
@@ -323,18 +322,11 @@ export function AppShell({ children }: AppShellProps) {
         </header>
 
         {/* Page Content */}
-        <main
-          className={cn(
-            isAIPage
-              ? "h-[calc(100dvh-152px)] min-h-0 overflow-hidden pb-0 lg:h-[calc(100dvh-76px)]"
-              : "min-h-[calc(100vh-76px)] pb-28 lg:pb-0",
-          )}
-        >
+        <main className="min-h-[calc(100vh-76px)] pb-28 lg:pb-0">
           <div
-            className={cn(
-              pageUsesOwnContainer ? undefined : "workspace-content",
-              isAIPage && "h-full min-h-0",
-            )}
+            className={
+              pageUsesOwnContainer ? undefined : "workspace-content"
+            }
           >
             {children}
           </div>

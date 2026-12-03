@@ -834,7 +834,7 @@ export default function SettingsPage() {
 
           <Button
             type="button"
-            variant="outline"
+            variant="danger"
             loading={signingOut}
             onClick={handleSignOut}
             leftIcon={<LogOut size={16} />}

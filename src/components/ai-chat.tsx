@@ -721,7 +721,7 @@ export default function AIChat() {
   }
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-white">
+    <div className="flex min-h-[650px] overflow-hidden rounded-xl border border-border bg-white">
       {/* Conversation sidebar */}
       <aside className="hidden w-64 shrink-0 flex-col border-r border-border bg-[#FCFBFE] md:flex">
         <div className="border-b border-border p-4">
