@@ -250,6 +250,7 @@ export default function AIChat() {
   const [activeConversationId, setActiveConversationId] = useState<
     string | null
   >(null);
+  const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
 
   const [tool, setTool] = useState<AITool>("general_chat");
   const [input, setInput] = useState("");
@@ -826,7 +827,23 @@ export default function AIChat() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="relative flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMobileHistoryOpen((open) => !open)}
+              aria-expanded={mobileHistoryOpen}
+              aria-controls="mobile-ai-chat-history"
+              className="flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-xs font-medium text-text-secondary transition hover:bg-[#FAF8FF] md:hidden"
+            >
+              <MessageSquare size={15} />
+              Chats
+              {conversations.length > 0 && (
+                <span className="rounded-full bg-primary-soft px-1.5 py-0.5 text-[10px] text-primary">
+                  {conversations.length}
+                </span>
+              )}
+            </button>
+
             <select
               value={tool}
               onChange={(event) =>
@@ -851,6 +868,64 @@ export default function AIChat() {
             >
               <Plus size={17} />
             </button>
+
+            {mobileHistoryOpen && (
+              <div
+                id="mobile-ai-chat-history"
+                className="absolute right-0 top-full z-40 mt-2 max-h-[min(65vh,28rem)] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border bg-white p-3 shadow-xl md:hidden"
+              >
+                <p className="mb-2 px-2 text-xs font-semibold uppercase tracking-wider text-text-secondary">
+                  Recent conversations
+                </p>
+                {loadingConversations ? (
+                  <p className="px-2 py-4 text-xs text-text-secondary">Loading conversations...</p>
+                ) : conversations.length === 0 ? (
+                  <p className="px-2 py-4 text-xs text-text-secondary">Your conversations will appear here.</p>
+                ) : (
+                  <div className="space-y-1">
+                    {conversations.map((conversation) => (
+                      <div
+                        key={conversation.id}
+                        className={`flex items-center gap-1 rounded-lg ${
+                          activeConversationId === conversation.id ? "bg-primary-soft" : "hover:bg-[#F4F2F9]"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void openConversation(conversation);
+                            setMobileHistoryOpen(false);
+                          }}
+                          disabled={sending || loadingConversations}
+                          className="min-w-0 flex-1 px-3 py-2.5 text-left"
+                        >
+                          <span className="block truncate text-sm font-medium text-text-main">{conversation.title}</span>
+                          <span className="mt-1 block text-[10px] text-text-secondary">
+                            {formatConversationDate(conversation.updated_at)}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void handleDeleteConversation(conversation.id);
+                          }}
+                          disabled={deletingId === conversation.id || sending}
+                          aria-label={`Delete ${conversation.title}`}
+                          className="mr-1 rounded p-2 text-text-secondary transition hover:bg-red-50 hover:text-danger disabled:opacity-50"
+                        >
+                          {deletingId === conversation.id ? (
+                            <LoaderCircle size={14} className="animate-spin" />
+                          ) : (
+                            <Trash2 size={14} />
+                          )}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </header>
 
